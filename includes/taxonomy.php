@@ -101,10 +101,15 @@ function register_taxonomy( string $post_type ): void {
 		'show_admin_column'  => true,
 	);
 
-	// If a post type is not publicly queryable and not visible in the REST API,
-	// we should not expose that post type's shadow terms to unauthorized users.
-	if ( false === $post_type_object->publicly_queryable && false === $post_type_object->show_in_rest && ! is_user_logged_in() ) {
-		$args['show_in_rest'] = false;
+	// Shadow terms carry post titles. If a post type is not publicly queryable and
+	// not in the REST API, only users who can assign its terms can read them there.
+	if ( false === $post_type_object->publicly_queryable && false === $post_type_object->show_in_rest ) {
+		$args['rest_controller_class'] = Terms_Controller::class;
+
+		// The editor needs the taxonomy in the REST API. A logged-out request does not.
+		if ( ! is_user_logged_in() ) {
+			$args['show_in_rest'] = false;
+		}
 	}
 
 	/**
@@ -142,7 +147,18 @@ function can_associate_posts( ?\WP_REST_Request $request = null ): bool {
 	}
 
 	// The associated post's terms change, so the user must be able to edit it.
-	return current_user_can( 'edit_post', absint( $request->get_param( 'associatedPostId' ) ) );
+	if ( ! current_user_can( 'edit_post', absint( $request->get_param( 'associatedPostId' ) ) ) ) {
+		return false;
+	}
+
+	$post = get_post( absint( $request->get_param( 'postId' ) ) );
+
+	if ( ! $post ) {
+		return false;
+	}
+
+	// An unpublished post stores the association, so the user must be able to read it.
+	return 'publish' === $post->post_status || current_user_can( 'read_post', $post->ID );
 }
 
 /**

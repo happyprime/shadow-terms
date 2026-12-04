@@ -45,6 +45,29 @@ Draft, pending, and private posts have no term.
 
 Assign them from the taxonomy panel when editing a connected post type. Shadow Terms creates, renames, and deletes the terms as their posts change, so the term management screen requires the `override_shadow_terms` capability, which no role has by default.
 
+### Who can read shadow terms in the REST API?
+
+A shadow term has the title of a published post. If the post type is publicly queryable or in the REST API, anyone can read its shadow terms at `/wp/v2/{post_type}_connect`.
+
+If the post type is neither, a logged-out request gets no route, and a logged-in user needs the taxonomy's `assign_terms` capability, which is `edit_posts` by default. The editor's taxonomy panel needs the same capability, so it is not affected.
+
+To let every logged-in user read those terms, remove the controller with the `shadow_terms_register_taxonomy_args` filter:
+
+```php
+add_filter(
+	'shadow_terms_register_taxonomy_args',
+	function ( array $args, string $post_type ): array {
+		if ( 'staff' === $post_type ) {
+			unset( $args['rest_controller_class'] );
+		}
+
+		return $args;
+	},
+	10,
+	2
+);
+```
+
 ### How do I list the posts associated with a post?
 
 `ShadowTerms\API\get_taxonomy_slug()` and `ShadowTerms\API\get_term_id()` take a post ID. In a classic theme's `single-organization.php`:

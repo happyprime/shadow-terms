@@ -58,19 +58,20 @@ class TestRestAssociate extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Creates a published post and returns the ID.
+	 * Creates a post and returns the ID.
 	 *
-	 * @param string $post_type  The post type.
-	 * @param string $post_title The post title.
-	 * @param int    $author     The post author ID.
+	 * @param string $post_type   The post type.
+	 * @param string $post_title  The post title.
+	 * @param int    $author      The post author ID.
+	 * @param string $post_status The post status.
 	 * @return int The post ID.
 	 */
-	private function create_post( string $post_type, string $post_title, int $author = 0 ): int {
+	private function create_post( string $post_type, string $post_title, int $author = 0, string $post_status = 'publish' ): int {
 		$post_id = $this->factory()->post->create(
 			array(
 				'post_type'   => $post_type,
 				'post_title'  => $post_title,
-				'post_status' => 'publish',
+				'post_status' => $post_status,
 				'post_author' => $author,
 			)
 		);
@@ -192,9 +193,9 @@ class TestRestAssociate extends WP_UnitTestCase {
 	}
 
 	/**
-	 * A shadow post that does not exist returns a failure instead of an error.
+	 * A shadow post that does not exist cannot be associated.
 	 */
-	public function test_missing_shadow_post_reports_failure(): void {
+	public function test_missing_shadow_post_is_rejected(): void {
 		$article_id = $this->create_post( 'post', 'Article' );
 
 		wp_set_current_user( $this->create_user( 'editor' ) );
@@ -206,10 +207,69 @@ class TestRestAssociate extends WP_UnitTestCase {
 			)
 		);
 
-		$data = (array) $response->get_data();
+		$this->assertSame( 403, $response->get_status() );
+	}
+
+	/**
+	 * A contributor cannot store an association on a draft they cannot read.
+	 */
+	public function test_contributor_cannot_associate_with_another_users_draft(): void {
+		$contributor_id = $this->create_user( 'contributor' );
+		$acme_id        = $this->create_post( 'example', 'Acme', $this->create_user( 'editor' ), 'draft' );
+		$article_id     = $this->create_post( 'post', 'Article', $contributor_id, 'draft' );
+
+		wp_set_current_user( $contributor_id );
+
+		$response = $this->associate(
+			array(
+				'postId'           => $acme_id,
+				'associatedPostId' => $article_id,
+			)
+		);
+
+		$this->assertSame( 403, $response->get_status() );
+		$this->assertSame( '', get_post_meta( $acme_id, 'example_connect_associated_posts', true ) );
+	}
+
+	/**
+	 * An author can store an association on their own draft.
+	 */
+	public function test_author_can_associate_with_own_draft(): void {
+		$author_id  = $this->create_user( 'author' );
+		$acme_id    = $this->create_post( 'example', 'Acme', $author_id, 'draft' );
+		$article_id = $this->create_post( 'post', 'Article', $author_id );
+
+		wp_set_current_user( $author_id );
+
+		$response = $this->associate(
+			array(
+				'postId'           => $acme_id,
+				'associatedPostId' => $article_id,
+			)
+		);
 
 		$this->assertSame( 200, $response->get_status() );
-		$this->assertFalse( $data['success'] );
+		$this->assertSame( array( $article_id ), get_post_meta( $acme_id, 'example_connect_associated_posts', true ) );
+	}
+
+	/**
+	 * An editor can store an association on another user's draft.
+	 */
+	public function test_editor_can_associate_with_another_users_draft(): void {
+		$acme_id    = $this->create_post( 'example', 'Acme', $this->create_user( 'author' ), 'draft' );
+		$article_id = $this->create_post( 'post', 'Article' );
+
+		wp_set_current_user( $this->create_user( 'editor' ) );
+
+		$response = $this->associate(
+			array(
+				'postId'           => $acme_id,
+				'associatedPostId' => $article_id,
+			)
+		);
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( array( $article_id ), get_post_meta( $acme_id, 'example_connect_associated_posts', true ) );
 	}
 
 	/**
