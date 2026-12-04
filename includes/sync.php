@@ -13,6 +13,29 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 add_action( 'wp_after_insert_post', __NAMESPACE__ . '\sync_shadow_taxonomies', 10, 4 );
 add_action( 'deleted_post', __NAMESPACE__ . '\delete_term', 10, 2 );
+add_filter( 'is_protected_meta', __NAMESPACE__ . '\protect_stored_associations', 10, 3 );
+
+/**
+ * Protects the post meta that stores a post's associations while it is unpublished.
+ *
+ * A protected key cannot be changed in the Custom Fields panel or through XML-RPC.
+ *
+ * @since 1.3.0
+ *
+ * @param bool   $is_protected Whether the meta key is protected.
+ * @param string $meta_key     The meta key.
+ * @param string $meta_type    The type of object the meta belongs to.
+ * @return bool Whether the meta key is protected.
+ */
+function protect_stored_associations( $is_protected, $meta_key, $meta_type ) {
+	$suffix = '_connect_associated_posts';
+
+	if ( 'post' === $meta_type && substr( $meta_key, -strlen( $suffix ) ) === $suffix ) {
+		return true;
+	}
+
+	return $is_protected;
+}
 
 /**
  * Associate terms from registered "shadow" taxonomies with the titles of
