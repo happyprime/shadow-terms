@@ -101,10 +101,15 @@ function register_taxonomy( string $post_type ): void {
 		'show_admin_column'  => true,
 	);
 
-	// If a post type is not publicly queryable and not visible in the REST API,
-	// we should not expose that post type's shadow terms to unauthorized users.
-	if ( false === $post_type_object->publicly_queryable && false === $post_type_object->show_in_rest && ! is_user_logged_in() ) {
-		$args['show_in_rest'] = false;
+	// Shadow terms carry post titles. If a post type is not publicly queryable and
+	// not in the REST API, only users who can assign its terms can read them there.
+	if ( false === $post_type_object->publicly_queryable && false === $post_type_object->show_in_rest ) {
+		$args['rest_controller_class'] = Terms_Controller::class;
+
+		// The editor needs the taxonomy in the REST API. A logged-out request does not.
+		if ( ! is_user_logged_in() ) {
+			$args['show_in_rest'] = false;
+		}
 	}
 
 	/**
