@@ -142,7 +142,18 @@ function can_associate_posts( ?\WP_REST_Request $request = null ): bool {
 	}
 
 	// The associated post's terms change, so the user must be able to edit it.
-	return current_user_can( 'edit_post', absint( $request->get_param( 'associatedPostId' ) ) );
+	if ( ! current_user_can( 'edit_post', absint( $request->get_param( 'associatedPostId' ) ) ) ) {
+		return false;
+	}
+
+	$post = get_post( absint( $request->get_param( 'postId' ) ) );
+
+	if ( ! $post ) {
+		return false;
+	}
+
+	// An unpublished post stores the association, so the user must be able to read it.
+	return 'publish' === $post->post_status || current_user_can( 'read_post', $post->ID );
 }
 
 /**
