@@ -38,5 +38,25 @@
 		"env:test:stop": "wp-env stop --config .wp-env.tests.json",
 		"env:test:destroy": "wp-env destroy --config .wp-env.tests.json",
 		"test:php": "wp-env run cli --config .wp-env.tests.json --env-cwd=wp-content/plugins/shadow-terms vendor/bin/phpunit"
+	},
+	"overrides": {
+		"@php-wasm/node": {
+			"ws": "^8.23.1"
+		},
+		"@php-wasm/xdebug-bridge": {
+			"ws": "^8.23.1"
+		},
+		"@wp-playground/storage": {
+			"isomorphic-git": "^1.45.1"
+		},
+		"express": {
+			"qs": "^6.17.1"
+		},
+		"body-parser": {
+			"qs": "^6.17.1"
+		},
+		"@wordpress/env": {
+			"rimraf": "^6.1.4"
+		}
 	}
 }
