@@ -22,9 +22,9 @@
 		"node": ">=20"
 	},
 	"devDependencies": {
-		"@wordpress/env": "^11.17.0",
-		"@wordpress/npm-package-json-lint-config": "^5.57.0",
-		"npm-package-json-lint": "^11.0.0"
+		"@wordpress/env": "^12.3.0",
+		"@wordpress/npm-package-json-lint-config": "^6.3.0",
+		"npm-package-json-lint": "^11.4.0"
 	},
 	"scripts": {
 		"lint:package": "node ./node_modules/npm-package-json-lint/dist/cli.js ./package.json",
