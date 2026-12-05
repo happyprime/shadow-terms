@@ -116,6 +116,18 @@ class TestRestAssociate extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Returns the error code of a response.
+	 *
+	 * @param WP_REST_Response $response The response.
+	 * @return string The error code. Empty if the response is not an error.
+	 */
+	private function error_code( WP_REST_Response $response ): string {
+		$error = $response->as_error();
+
+		return $error ? (string) $error->get_error_code() : '';
+	}
+
+	/**
 	 * A request missing either ID is rejected before it reaches the handler.
 	 */
 	public function test_missing_ids_are_rejected(): void {
@@ -329,6 +341,61 @@ class TestRestAssociate extends WP_UnitTestCase {
 	}
 
 	/**
+	 * A post whose type has no shadow taxonomy has no term to give.
+	 */
+	public function test_post_type_without_shadow_taxonomy_is_rejected(): void {
+		$unexample_id = $this->create_post( 'unexample', 'Initech' );
+		$article_id   = $this->create_post( 'post', 'Article' );
+
+		wp_set_current_user( $this->create_user( 'editor' ) );
+
+		$response = $this->associate(
+			array(
+				'postId'           => $unexample_id,
+				'associatedPostId' => $article_id,
+			)
+		);
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'shadow_terms_no_taxonomy', $this->error_code( $response ) );
+	}
+
+	/**
+	 * A published post whose title cannot name a term has no term to give.
+	 */
+	public function test_published_post_without_a_term_is_rejected(): void {
+		// Core refuses a post with no title, content, or excerpt.
+		$untitled_id = $this->factory()->post->create(
+			array(
+				'post_type'    => 'example',
+				'post_title'   => '',
+				'post_content' => 'Content that lets the title be empty.',
+				'post_status'  => 'publish',
+			)
+		);
+
+		if ( is_wp_error( $untitled_id ) ) {
+			$this->fail( 'Failed to create the untitled post.' );
+		}
+
+		$article_id = $this->create_post( 'post', 'Article' );
+
+		$this->assertSame( 0, \ShadowTerms\API\get_term_id( $untitled_id ) );
+
+		wp_set_current_user( $this->create_user( 'editor' ) );
+
+		$response = $this->associate(
+			array(
+				'postId'           => $untitled_id,
+				'associatedPostId' => $article_id,
+			)
+		);
+
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertSame( 'shadow_terms_no_term', $this->error_code( $response ) );
+	}
+
+	/**
 	 * A post type that is not connected to the shadow taxonomy is not given a term.
 	 */
 	public function test_unconnected_post_type_is_not_associated(): void {
@@ -344,9 +411,8 @@ class TestRestAssociate extends WP_UnitTestCase {
 			)
 		);
 
-		$data = (array) $response->get_data();
-
-		$this->assertFalse( $data['success'] );
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'shadow_terms_not_connected', $this->error_code( $response ) );
 		$this->assertSame( array(), $this->term_slugs( $page_id ) );
 	}
 }

@@ -168,32 +168,30 @@ function can_associate_posts( ?\WP_REST_Request $request = null ): bool {
  * @since 1.0.0
  *
  * @param \WP_REST_Request<array<string, mixed>> $request The request to associate posts.
- * @return \WP_REST_Response The response data.
+ * @return \WP_REST_Response|\WP_Error The response data, or an error with an HTTP status.
  */
-function handle_rest_associate( \WP_REST_Request $request ): \WP_REST_Response {
+function handle_rest_associate( \WP_REST_Request $request ) {
 	$post_id            = absint( $request->get_param( 'postId' ) );
 	$associated_post_id = absint( $request->get_param( 'associatedPostId' ) );
 	$taxonomy_slug      = API\get_taxonomy_slug( $post_id );
 	$post               = get_post( $post_id );
 	$associated_post    = get_post( $associated_post_id );
 
+	// can_associate_posts() refuses a post that does not exist, so
+	// `! $post` and `! $associated_post` only narrow the types.
 	if ( ! $taxonomy_slug || ! $post ) {
-		return rest_ensure_response(
-			[
-				'success' => false,
-				'message' => __( 'This post type is not associated with a shadow taxonomy.', 'shadow-terms' ),
-				'posts'   => [],
-			]
+		return new \WP_Error(
+			'shadow_terms_no_taxonomy',
+			__( 'This post type is not associated with a shadow taxonomy.', 'shadow-terms' ),
+			[ 'status' => 400 ]
 		);
 	}
 
 	if ( ! $associated_post || ! is_object_in_taxonomy( $associated_post->post_type, $taxonomy_slug ) ) {
-		return rest_ensure_response(
-			[
-				'success' => false,
-				'message' => __( 'The associated post type does not support this shadow taxonomy.', 'shadow-terms' ),
-				'posts'   => [],
-			]
+		return new \WP_Error(
+			'shadow_terms_not_connected',
+			__( 'The associated post type does not support this shadow taxonomy.', 'shadow-terms' ),
+			[ 'status' => 400 ]
 		);
 	}
 
@@ -231,13 +229,12 @@ function handle_rest_associate( \WP_REST_Request $request ): \WP_REST_Response {
 		}
 	}
 
+	// wp_insert_term() refuses an empty name, so a published post with no title has no term.
 	if ( 0 === $term_id ) {
-		return rest_ensure_response(
-			[
-				'success' => false,
-				'message' => __( 'A shadow term for this post could not be resolved.', 'shadow-terms' ),
-				'posts'   => [],
-			]
+		return new \WP_Error(
+			'shadow_terms_no_term',
+			__( 'A shadow term for this post could not be resolved.', 'shadow-terms' ),
+			[ 'status' => 409 ]
 		);
 	}
 
