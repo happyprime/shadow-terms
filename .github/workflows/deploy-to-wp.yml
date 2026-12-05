@@ -7,6 +7,9 @@ jobs:
     tag:
         name: New tag
         runs-on: ubuntu-latest
+        permissions:
+            # The deploy commits to SVN with the SVN secrets, not this token.
+            contents: read
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
             - name: WordPress Plugin Deploy
