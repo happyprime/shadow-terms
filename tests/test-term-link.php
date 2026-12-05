@@ -66,6 +66,22 @@ class TestTermLink extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Provides stored IDs that name no term of the shadow taxonomy and no post.
+	 *
+	 * Null stands for the ID of the default category.
+	 *
+	 * @return array<string, array{int|string|null}> The cases.
+	 */
+	public function data_bad_stored_id(): array {
+		return array(
+			'zero'                       => array( 0 ),
+			'a string'                   => array( 'abc' ),
+			'an ID that does not exist'  => array( PHP_INT_MAX ),
+			'a term of another taxonomy' => array( null ),
+		);
+	}
+
+	/**
 	 * Registers the example taxonomy as hierarchical or not.
 	 *
 	 * @param bool $hierarchical Whether the taxonomy is hierarchical.
@@ -153,6 +169,29 @@ class TestTermLink extends WP_UnitTestCase {
 		$fields['ID'] = $post_id;
 
 		wp_update_post( $fields );
+	}
+
+	/**
+	 * Asks the associate route, as an editor, to give a post's shadow term to an article.
+	 *
+	 * @param int $post_id    The ID of the post whose term is given.
+	 * @param int $article_id The ID of the article that receives the term.
+	 * @return WP_REST_Response The response.
+	 */
+	private function associate( int $post_id, int $article_id ): WP_REST_Response {
+		$editor_id = $this->factory()->user->create( array( 'role' => 'editor' ) );
+
+		if ( is_wp_error( $editor_id ) ) {
+			$this->fail( 'Failed to create editor user.' );
+		}
+
+		wp_set_current_user( $editor_id );
+
+		$request = new WP_REST_Request( 'POST', '/shadow-terms/v1/associate' );
+		$request->set_param( 'postId', $post_id );
+		$request->set_param( 'associatedPostId', $article_id );
+
+		return rest_do_request( $request );
 	}
 
 	/**
@@ -508,25 +547,69 @@ class TestTermLink extends WP_UnitTestCase {
 	public function test_associate_route_links_the_term_it_creates(): void {
 		$post_id    = $this->create_post( 'Acme' );
 		$article_id = $this->create_article();
-		$editor_id  = $this->factory()->user->create( array( 'role' => 'editor' ) );
-
-		if ( is_wp_error( $editor_id ) ) {
-			$this->fail( 'Failed to create editor user.' );
-		}
 
 		wp_delete_term( \ShadowTerms\API\get_term_id( $post_id ), 'example_connect' );
-		wp_set_current_user( $editor_id );
 
-		$request = new WP_REST_Request( 'POST', '/shadow-terms/v1/associate' );
-		$request->set_param( 'postId', $post_id );
-		$request->set_param( 'associatedPostId', $article_id );
-
-		$this->assertSame( 200, rest_do_request( $request )->get_status() );
+		$this->assertSame( 200, $this->associate( $post_id, $article_id )->get_status() );
 
 		$term_id = absint( get_post_meta( $post_id, '_shadow_terms_term_id', true ) );
 
 		$this->assertNotSame( 0, $term_id );
 		$this->assertSame( $post_id, absint( get_term_meta( $term_id, '_shadow_terms_post_id', true ) ) );
 		$this->assertSame( array( $term_id ), $this->object_term_ids( $article_id ) );
+	}
+
+	/**
+	 * The associate route gives a post's term when the term's name no longer matches the post's title.
+	 */
+	public function test_associate_route_finds_a_renamed_term(): void {
+		$post_id    = $this->create_post( 'Acme' );
+		$term_id    = \ShadowTerms\API\get_term_id( $post_id );
+		$article_id = $this->create_article();
+
+		wp_update_term( $term_id, 'example_connect', array( 'name' => 'Acme Corporation' ) );
+
+		$this->assertSame( 200, $this->associate( $post_id, $article_id )->get_status() );
+		$this->assertSame( array( $term_id ), $this->object_term_ids( $article_id ) );
+		$this->assertSame( array(), $this->term_ids_named( 'Acme' ) );
+	}
+
+	/**
+	 * A stored ID that names no term of the shadow taxonomy, or no post, is not used.
+	 *
+	 * @dataProvider data_bad_stored_id
+	 *
+	 * @param int|string|null $value The stored value. Null for the ID of the default category.
+	 */
+	public function test_bad_stored_ids_are_not_used( $value ): void {
+		$post_id     = $this->create_post( 'Acme' );
+		$category_id = (int) get_option( 'default_category' );
+
+		// get_post( 0 ) returns the global post.
+		$GLOBALS['post'] = get_post( $this->create_article() );
+
+		wp_delete_term( \ShadowTerms\API\get_term_id( $post_id ), 'example_connect' );
+		update_post_meta( $post_id, '_shadow_terms_term_id', $value ?? $category_id );
+
+		$this->assertSame( 0, \ShadowTerms\API\get_term_id( $post_id ) );
+
+		$this->update_post( $post_id, array() );
+
+		$term_id = \ShadowTerms\API\get_term_id( $post_id );
+
+		$this->assertSame( 'Acme', $this->term_name( $term_id ) );
+
+		if ( null !== $value ) {
+			update_term_meta( $term_id, '_shadow_terms_post_id', $value );
+
+			$this->assertSame( $post_id, \ShadowTerms\API\get_post_id( $term_id ) );
+		}
+
+		$this->update_post( $post_id, array( 'post_status' => 'draft' ) );
+
+		$this->assertNull( get_term( $term_id, 'example_connect' ) );
+		$this->assertInstanceOf( WP_Term::class, get_term( $category_id, 'category' ) );
+		$this->assertTrue( is_protected_meta( '_shadow_terms_term_id', 'post' ) );
+		$this->assertTrue( is_protected_meta( '_shadow_terms_post_id', 'term' ) );
 	}
 }
