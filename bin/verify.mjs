@@ -570,12 +570,9 @@ function lifeOfATermChecks() {
 			name: 'life of a term: editor by cookie, renaming keeps the term ID',
 			as,
 			async run(client, f) {
-				// The slug changes with the title. Deleting finds the term by the post's slug.
+				// The slug stays, so the republished term's slug differs from its name when it is deleted.
 				await ok(
-					client.send('POST', path(f), {
-						title: f.titles.renamed,
-						slug: slugify(f.titles.renamed),
-					})
+					client.send('POST', path(f), { title: f.titles.renamed })
 				);
 
 				const response = await client.send(
@@ -620,27 +617,9 @@ function lifeOfATermChecks() {
 			async run(client, f) {
 				await ok(client.send('POST', path(f), { status: 'publish' }));
 
-				const response = await ok(
-					client.send(
-						'GET',
-						`/wp/v2/posts/${f.posts.life}?context=edit`
-					)
-				);
-				const ids = response.body.organization_connect ?? [];
-				const terms = ids.length
-					? (
-							await ok(
-								client.send(
-									'GET',
-									`/wp/v2/organization_connect?include=${ids.join(',')}`
-								)
-							)
-						).body
-					: [];
-
 				return {
 					expected: f.titles.renamed,
-					got: describeNames(terms),
+					got: await organizationNames(client, f.posts.life),
 				};
 			},
 		},
@@ -666,6 +645,160 @@ function lifeOfATermChecks() {
 }
 
 /**
+ * Builds the checks that each organization keeps its own term when another
+ * has its title, when its slug differs from its title, and when its title is
+ * emptied. Each check builds on the one before.
+ *
+ * @returns {object[]} The checks.
+ */
+function ownTermChecks() {
+	const as = ['editor', 'cookie'];
+	const update = (client, id, body) =>
+		ok(client.send('POST', `/wp/v2/organization/${id}`, body));
+	const describeTerm = (response) =>
+		200 === response.status
+			? `term ${response.body.id} "${response.body.name}"`
+			: statusOf(response);
+
+	return [
+		{
+			name: 'own term: editor by cookie, publishing two organizations with one title creates two terms',
+			as,
+			async run(client, f) {
+				await update(client, f.orgs.twin, { status: 'publish' });
+				await update(client, f.orgs.otherTwin, { status: 'publish' });
+
+				const terms = await findTerms(
+					client,
+					'organization_connect',
+					f.titles.twin
+				);
+
+				return { expected: '2 terms', got: `${terms.length} terms` };
+			},
+		},
+		{
+			name: 'own term: editor by cookie, each organization with one title associates its own term',
+			as,
+			async run(client, f) {
+				for (const id of [f.orgs.twin, f.orgs.otherTwin]) {
+					await ok(
+						client.send('POST', '/shadow-terms/v1/associate', {
+							postId: id,
+							associatedPostId: f.posts.twins,
+						})
+					);
+				}
+
+				return {
+					expected: `${f.titles.twin}, ${f.titles.twin}`,
+					got: await organizationNames(client, f.posts.twins),
+				};
+			},
+		},
+		{
+			name: "own term: editor by cookie, unpublishing one organization keeps the other's term",
+			as,
+			async run(client, f) {
+				await update(client, f.orgs.otherTwin, { status: 'draft' });
+
+				return {
+					expected: f.titles.twin,
+					got: await organizationNames(client, f.posts.twins),
+				};
+			},
+		},
+		{
+			name: 'own term: editor by cookie, deleting an organization whose slug differs from its title removes its term',
+			as,
+			async run(client, f) {
+				await update(client, f.orgs.apple, { status: 'publish' });
+
+				const published = await findTerm(
+					client,
+					'organization_connect',
+					f.titles.apple
+				);
+
+				if (!published) {
+					throw new Error(
+						`publishing "${f.titles.apple}" created no term`
+					);
+				}
+
+				await ok(
+					client.send(
+						'DELETE',
+						`/wp/v2/organization/${f.orgs.apple}?force=true`
+					)
+				);
+
+				const term = await findTerm(
+					client,
+					'organization_connect',
+					f.titles.apple
+				);
+
+				return {
+					expected: 'no term',
+					got: term ? `term ${term.id} "${term.name}"` : 'no term',
+				};
+			},
+		},
+		{
+			name: 'own term: editor by cookie, emptying the title keeps the term and its name',
+			as,
+			async run(client, f) {
+				await update(client, f.orgs.cherry, { status: 'publish' });
+
+				const term = await findTerm(
+					client,
+					'organization_connect',
+					f.titles.cherry
+				);
+
+				if (!term) {
+					throw new Error(
+						`publishing "${f.titles.cherry}" created no term`
+					);
+				}
+
+				f.cherryTermId = term.id;
+
+				await update(client, f.orgs.cherry, { title: '' });
+
+				return {
+					expected: `term ${term.id} "${f.titles.cherry}"`,
+					got: describeTerm(
+						await client.send(
+							'GET',
+							`/wp/v2/organization_connect/${term.id}`
+						)
+					),
+				};
+			},
+		},
+		{
+			name: 'own term: editor by cookie, a title set after an empty one renames the same term',
+			as,
+			async run(client, f) {
+				await update(client, f.orgs.cherry, { title: f.titles.damson });
+
+				return {
+					expected: `term ${f.cherryTermId} "${f.titles.damson}"`,
+					got: describeTerm(
+						await client.send(
+							'GET',
+							`/wp/v2/organization_connect/${f.cherryTermId}`
+						)
+					),
+				};
+			},
+		},
+	];
+}
+
+/**
  * Builds every check, in the order they run.
  *
  * @returns {object[]} The checks.
@@ -677,6 +810,7 @@ export function buildChecks() {
 		...privateTermChecks(),
 		...applicationPasswordChecks(),
 		...lifeOfATermChecks(),
+		...ownTermChecks(),
 	];
 }
 
@@ -1058,6 +1192,25 @@ async function ok(pending) {
 }
 
 /**
+ * Finds the terms with an exact name.
+ *
+ * @param {Client} client   The client.
+ * @param {string} taxonomy The taxonomy.
+ * @param {string} name     The term name.
+ * @returns {Promise<object[]>} The terms.
+ */
+async function findTerms(client, taxonomy, name) {
+	const response = await ok(
+		client.send(
+			'GET',
+			`/wp/v2/${taxonomy}?search=${encodeURIComponent(name)}&per_page=100`
+		)
+	);
+
+	return response.body.filter((term) => term.name === name);
+}
+
+/**
  * Finds a term by its exact name.
  *
  * @param {Client} client   The client.
@@ -1066,30 +1219,52 @@ async function ok(pending) {
  * @returns {Promise<object|undefined>} The term.
  */
 async function findTerm(client, taxonomy, name) {
+	return (await findTerms(client, taxonomy, name))[0];
+}
+
+/**
+ * Lists the names of a post's organization_connect terms.
+ *
+ * @param {Client} client The client.
+ * @param {number} postId The post ID.
+ * @returns {Promise<string>} The names, sorted, or `no terms`.
+ */
+async function organizationNames(client, postId) {
 	const response = await ok(
+		client.send('GET', `/wp/v2/posts/${postId}?context=edit`)
+	);
+	const ids = response.body.organization_connect ?? [];
+
+	if (!ids.length) {
+		return describeNames([]);
+	}
+
+	const terms = await ok(
 		client.send(
 			'GET',
-			`/wp/v2/${taxonomy}?search=${encodeURIComponent(name)}&per_page=100`
+			`/wp/v2/organization_connect?include=${ids.join(',')}`
 		)
 	);
 
-	return response.body.find((term) => term.name === name);
+	return describeNames(terms.body);
 }
 
 /**
  * Creates a post through the REST API and records it for removal.
  *
- * @param {Site}   site     The site.
- * @param {object} fixtures The run's content.
- * @param {string} role     The role that creates the post.
- * @param {string} type     The REST base of the post type.
- * @param {string} title    The title.
- * @param {string} status   The status.
+ * @param {Site}   site       The site.
+ * @param {object} fixtures   The run's content.
+ * @param {string} role       The role that creates the post.
+ * @param {string} type       The REST base of the post type.
+ * @param {string} title      The title.
+ * @param {string} status     The status.
+ * @param {object} [fields]   Other fields of the post, such as `slug`.
  * @returns {Promise<number>} The post ID.
  */
-async function createPost(site, fixtures, role, type, title, status) {
+async function createPost(site, fixtures, role, type, title, status, fields) {
 	const client = await site.client(role, 'cookie');
 	const response = await client.send('POST', `/wp/v2/${type}`, {
+		...fields,
 		title,
 		status,
 	});
@@ -1119,6 +1294,11 @@ async function createFixtures(site, fixtures) {
 		draft: title('Draft'),
 		life: title('Lifecycle'),
 		renamed: title('Renamed'),
+		twin: title('Twin'),
+		apple: title('Apple'),
+		fuji: title('Fuji Apple'),
+		cherry: title('Cherry'),
+		damson: title('Damson'),
 	};
 
 	Object.assign(fixtures, {
@@ -1162,6 +1342,41 @@ async function createFixtures(site, fixtures) {
 		titles.life,
 		'draft'
 	);
+	fixtures.orgs.twin = await createPost(
+		site,
+		fixtures,
+		'editor',
+		'organization',
+		titles.twin,
+		'draft'
+	);
+	fixtures.orgs.otherTwin = await createPost(
+		site,
+		fixtures,
+		'editor',
+		'organization',
+		titles.twin,
+		'draft'
+	);
+	fixtures.orgs.apple = await createPost(
+		site,
+		fixtures,
+		'editor',
+		'organization',
+		titles.apple,
+		'draft',
+		{ slug: slugify(titles.fuji) }
+	);
+	// Core refuses a post with no title, content, or excerpt.
+	fixtures.orgs.cherry = await createPost(
+		site,
+		fixtures,
+		'editor',
+		'organization',
+		titles.cherry,
+		'draft',
+		{ content: 'Content that lets the title be empty.' }
+	);
 
 	for (const role of EDITING_ROLES) {
 		// Contributors cannot publish.
@@ -1190,6 +1405,14 @@ async function createFixtures(site, fixtures) {
 		'editor',
 		'posts',
 		title('Lifecycle post'),
+		'publish'
+	);
+	fixtures.posts.twins = await createPost(
+		site,
+		fixtures,
+		'editor',
+		'posts',
+		title('Twins post'),
 		'publish'
 	);
 
@@ -1240,7 +1463,7 @@ async function cleanUp(site, fixtures) {
 			`/wp/v2/${type}/${id}?force=true`
 		);
 
-		// The life of a term checks delete their organization already.
+		// Some checks delete their organization already.
 		if (
 			200 !== response.status &&
 			'rest_post_invalid_id' !== response.code
