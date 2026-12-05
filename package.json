@@ -19,7 +19,7 @@
 		"url": "https://github.com/happyprime/shadow-terms/issues"
 	},
 	"engines": {
-		"node": ">=20"
+		"node": ">=22"
 	},
 	"devDependencies": {
 		"@wordpress/env": "^12.3.0",
