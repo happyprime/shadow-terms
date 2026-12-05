@@ -82,6 +82,23 @@ function link_term( int $post_id, int $term_id ): void {
 }
 
 /**
+ * Checks whether a post and a term each store the other's ID.
+ *
+ * A plugin that copies a post copies its post meta, so the post's half of
+ * the link alone can name another post's term.
+ *
+ * @since 1.3.0
+ *
+ * @param int $post_id The post ID.
+ * @param int $term_id The term ID.
+ * @return bool True if both halves of the link agree.
+ */
+function is_linked( int $post_id, int $term_id ): bool {
+	return absint( get_post_meta( $post_id, '_shadow_terms_term_id', true ) ) === $term_id
+		&& absint( get_term_meta( $term_id, '_shadow_terms_post_id', true ) ) === $post_id;
+}
+
+/**
  * Creates a post's shadow term and links it to the post.
  *
  * @since 1.3.0
@@ -114,8 +131,8 @@ function create_term( \WP_Post $post, string $taxonomy ) {
 /**
  * Finds the ID of a post's shadow term.
  *
- * A term created before 1.3.0 has no link. The post's title finds it, if no
- * other post owns it.
+ * A link counts only when both halves agree. The post's title finds a term
+ * with no link, such as one created before 1.3.0, if no other post owns it.
  *
  * @since 1.3.0
  *
@@ -127,7 +144,7 @@ function create_term( \WP_Post $post, string $taxonomy ) {
 function find_term_id( int $post_id, string $taxonomy, string $title ): int {
 	$term_id = absint( get_post_meta( $post_id, '_shadow_terms_term_id', true ) );
 
-	if ( $term_id && get_term( $term_id, $taxonomy ) instanceof \WP_Term ) {
+	if ( $term_id && is_linked( $post_id, $term_id ) && get_term( $term_id, $taxonomy ) instanceof \WP_Term ) {
 		return $term_id;
 	}
 
@@ -226,8 +243,8 @@ function sync_shadow_taxonomies( int $post_id, \WP_Post $post_after, bool $updat
 		return;
 	}
 
-	// Link a term from before 1.3.0, which was found by its name.
-	if ( absint( get_post_meta( $post_id, '_shadow_terms_term_id', true ) ) !== $term_id ) {
+	// Link a term found by its name: one from before 1.3.0, or one that lost its half of the link.
+	if ( ! is_linked( $post_id, $term_id ) ) {
 		link_term( $post_id, $term_id );
 	}
 

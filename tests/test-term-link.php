@@ -82,6 +82,22 @@ class TestTermLink extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Provides how a copy of a post gets the post's link, and what happens to the copy after.
+	 *
+	 * @return array<string, array{string, bool, string}> The copy's status, whether it is saved after the link is copied, and the status it leaves publish for. `delete` deletes it.
+	 */
+	public function data_copied_link(): array {
+		return array(
+			'draft copy published, then unpublished'  => array( 'draft', true, 'draft' ),
+			'draft copy published, then deleted'      => array( 'draft', true, 'delete' ),
+			'published copy saved, then unpublished'  => array( 'publish', true, 'draft' ),
+			'published copy saved, then deleted'      => array( 'publish', true, 'delete' ),
+			'published copy unpublished with no save' => array( 'publish', false, 'draft' ),
+			'published copy deleted with no save'     => array( 'publish', false, 'delete' ),
+		);
+	}
+
+	/**
 	 * Registers the example taxonomy as hierarchical or not.
 	 *
 	 * @param bool $hierarchical Whether the taxonomy is hierarchical.
@@ -599,17 +615,100 @@ class TestTermLink extends WP_UnitTestCase {
 
 		$this->assertSame( 'Acme', $this->term_name( $term_id ) );
 
+		$this->update_post( $post_id, array( 'post_status' => 'draft' ) );
+
+		$this->assertNull( get_term( $term_id, 'example_connect' ) );
+		$this->assertInstanceOf( WP_Term::class, get_term( $category_id, 'category' ) );
+
 		if ( null !== $value ) {
+			$this->update_post( $post_id, array( 'post_status' => 'publish' ) );
+
+			$term_id = \ShadowTerms\API\get_term_id( $post_id );
+
 			update_term_meta( $term_id, '_shadow_terms_post_id', $value );
 
 			$this->assertSame( $post_id, \ShadowTerms\API\get_post_id( $term_id ) );
 		}
 
-		$this->update_post( $post_id, array( 'post_status' => 'draft' ) );
-
-		$this->assertNull( get_term( $term_id, 'example_connect' ) );
-		$this->assertInstanceOf( WP_Term::class, get_term( $category_id, 'category' ) );
 		$this->assertTrue( is_protected_meta( '_shadow_terms_term_id', 'post' ) );
 		$this->assertTrue( is_protected_meta( '_shadow_terms_post_id', 'term' ) );
+	}
+
+	/**
+	 * Asserts that a post still has its term, with the term's name, slug, and associations.
+	 *
+	 * @param int $post_id    The post ID.
+	 * @param int $term_id    The ID of the post's term.
+	 * @param int $article_id The ID of a post associated with the term.
+	 */
+	private function assert_keeps_term( int $post_id, int $term_id, int $article_id ): void {
+		$term = get_term( $term_id, 'example_connect' );
+
+		$this->assertSame( $term_id, \ShadowTerms\API\get_term_id( $post_id ) );
+		$this->assertSame( $post_id, \ShadowTerms\API\get_post_id( $term_id ) );
+		$this->assertSame( 'Acme', $term instanceof WP_Term ? $term->name : '' );
+		$this->assertSame( 'acme', $term instanceof WP_Term ? $term->slug : '' );
+		$this->assertSame( array( $term_id ), $this->object_term_ids( $article_id ) );
+	}
+
+	/**
+	 * A post that has a copy of another post's link gets its own term, and never changes the other post's.
+	 *
+	 * A plugin that copies a post copies its post meta, the link included.
+	 *
+	 * @dataProvider data_copied_link
+	 *
+	 * @param string $copy_status The copy's status when the link is copied onto it.
+	 * @param bool   $save        Whether the copy is saved as published after the link is copied.
+	 * @param string $then        The status the copy leaves publish for, or `delete`.
+	 */
+	public function test_copied_link_does_not_reach_the_original_term( string $copy_status, bool $save, string $then ): void {
+		$original_id = $this->create_post( 'Acme' );
+		$term_id     = \ShadowTerms\API\get_term_id( $original_id );
+		$article_id  = $this->create_article();
+
+		wp_set_object_terms( $article_id, $term_id, 'example_connect' );
+
+		$copy_id = $this->create_post( 'Acme', $copy_status );
+
+		update_post_meta( $copy_id, '_shadow_terms_term_id', $term_id );
+
+		if ( $save ) {
+			$this->update_post( $copy_id, array( 'post_status' => 'publish' ) );
+		}
+
+		$copy_term_id = \ShadowTerms\API\get_term_id( $copy_id );
+
+		$this->assertNotSame( 0, $copy_term_id );
+		$this->assertNotSame( $term_id, $copy_term_id );
+		$this->assertSame( $copy_id, \ShadowTerms\API\get_post_id( $copy_term_id ) );
+		$this->assert_keeps_term( $original_id, $term_id, $article_id );
+
+		if ( 'delete' === $then ) {
+			wp_delete_post( $copy_id, true );
+		} else {
+			$this->update_post( $copy_id, array( 'post_status' => $then ) );
+		}
+
+		$this->assertNull( get_term( $copy_term_id, 'example_connect' ) );
+		$this->assert_keeps_term( $original_id, $term_id, $article_id );
+	}
+
+	/**
+	 * A post whose term lost its half of the link finds the term by its title, and saving links them again.
+	 */
+	public function test_link_with_no_term_half_is_restored_on_save(): void {
+		$post_id = $this->create_post( 'Elm' );
+		$term_id = \ShadowTerms\API\get_term_id( $post_id );
+
+		delete_term_meta( $term_id, '_shadow_terms_post_id' );
+
+		$this->assertSame( $term_id, \ShadowTerms\API\get_term_id( $post_id ) );
+
+		$this->update_post( $post_id, array() );
+
+		$this->assertSame( $term_id, absint( get_post_meta( $post_id, '_shadow_terms_term_id', true ) ) );
+		$this->assertSame( $post_id, absint( get_term_meta( $term_id, '_shadow_terms_post_id', true ) ) );
+		$this->assertSame( array( $term_id ), $this->term_ids_named( 'Elm' ) );
 	}
 }
