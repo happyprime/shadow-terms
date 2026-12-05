@@ -814,6 +814,45 @@ class TestTermLink extends WP_UnitTestCase {
 	}
 
 	/**
+	 * A term with no link leads to the oldest post with its name, past the site's posts_per_page, with a query for one post.
+	 */
+	public function test_post_lookup_by_name_reads_one_post_and_returns_the_oldest(): void {
+		$post_ids = array();
+		$sizes    = array();
+		$last_day = 20 - (int) get_option( 'posts_per_page' );
+
+		remove_action( 'wp_after_insert_post', 'ShadowTerms\Sync\sync_shadow_taxonomies', 10 );
+
+		// The post created first is the newest, so neither the newest nor the lowest ID is the oldest.
+		for ( $day = 20; $day >= $last_day; $day-- ) {
+			$post_ids[] = $this->factory()->post->create(
+				array(
+					'post_type'   => 'example',
+					'post_title'  => 'Annual Report',
+					'post_status' => 'publish',
+					'post_date'   => "2020-01-{$day} 00:00:00",
+				)
+			);
+		}
+
+		add_action( 'wp_after_insert_post', 'ShadowTerms\Sync\sync_shadow_taxonomies', 10, 4 );
+
+		$term_id = $this->create_unlinked_term( 'Annual Report', 'annual-report' );
+
+		add_action(
+			'pre_get_posts',
+			static function ( WP_Query $query ) use ( &$sizes ): void {
+				if ( 'example' === $query->get( 'post_type' ) ) {
+					$sizes[] = $query->get( 'posts_per_page' );
+				}
+			}
+		);
+
+		$this->assertSame( end( $post_ids ), \ShadowTerms\API\get_post_id( $term_id ) );
+		$this->assertSame( array( 1 ), $sizes );
+	}
+
+	/**
 	 * A draft has no term, so deleting it leaves a published post's term with its title.
 	 */
 	public function test_deleting_a_draft_leaves_a_legacy_term_with_its_title(): void {

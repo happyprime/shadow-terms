@@ -92,12 +92,17 @@ function get_post_id( int $term_id ): int {
 		return $owner_id;
 	}
 
-	// A term with no link, such as one created before 1.3.0, has only its name.
+	// A term with no link, such as one created before 1.3.0, has only its name. The oldest post with the name is returned.
 	$query = new \WP_Query(
 		[
 			'post_type'              => $post_type,
 			'title'                  => $term->name,
 			'fields'                 => 'ids',
+			'posts_per_page'         => 1,
+			'orderby'                => [
+				'date' => 'ASC',
+				'ID'   => 'ASC',
+			],
 			'no_found_rows'          => true,
 			'update_post_meta_cache' => false,
 			'update_term_meta_cache' => false,
@@ -105,7 +110,7 @@ function get_post_id( int $term_id ): int {
 	);
 
 	$post_ids = is_array( $query->posts ) ? $query->posts : [];
-	$post_id  = array_pop( $post_ids );
+	$post_id  = reset( $post_ids );
 
 	return is_numeric( $post_id ) ? (int) $post_id : 0;
 }
