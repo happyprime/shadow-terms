@@ -1,0 +1,40 @@
+{
+	"hooks": {
+		"Stop": [
+			{
+				"hooks": [
+					{
+						"type": "command",
+						"command": "node \"$CLAUDE_PROJECT_DIR/bin/check-before-stop.mjs\"",
+						"timeout": 300,
+						"statusMessage": "Running the checks for what changed"
+					}
+				]
+			}
+		],
+		"PreToolUse": [
+			{
+				"matcher": "mcp__github__merge_pull_request|mcp__github__enable_pr_auto_merge",
+				"hooks": [
+					{
+						"type": "command",
+						"command": "node \"$CLAUDE_PROJECT_DIR/bin/review-round-hook.mjs\" guard",
+						"timeout": 30
+					}
+				]
+			}
+		],
+		"PostToolUse": [
+			{
+				"matcher": "mcp__github__add_issue_comment",
+				"hooks": [
+					{
+						"type": "command",
+						"command": "node \"$CLAUDE_PROJECT_DIR/bin/review-round-hook.mjs\" record",
+						"timeout": 30
+					}
+				]
+			}
+		]
+	}
+}

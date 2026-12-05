@@ -1,0 +1,92 @@
+# Set the `review-round` commit status on each pull request.
+#
+# REVIEW.md, "Each review round goes on the pull request", says to post what
+# a review round checked and what it found as a comment on the pull request.
+# The status is a success once the pull request has a comment that starts
+# with `## Review round` from the repository's owner, a member or a
+# collaborator, and a failure until then. A bot's or anyone else's comment
+# does not count. The rules are in `bin/review-round.mjs`. To make a merge
+# wait for it, require the `review-round` status check on `trunk`.
+#
+# A run for a comment does not attach to the pull request's commits, so this
+# sets a commit status on the head commit rather than relying on the run's
+# own check. Each run reads every comment afresh, so an edited or deleted
+# comment counts as it is now, and a push gets the status for its new head.
+#
+# This runs on `pull_request_target` and `issue_comment`, not
+# `pull_request`, so a pull request cannot change the code that reports on
+# it. For both, GitHub takes this file, and the checkout below takes `bin/`,
+# from a branch that is already merged, never from the pull request. A
+# change to either takes effect once it is merged.
+#
+# The token can write statuses, and a pull request from a fork gets it too.
+# So this job must never check out, install or run the pull request's code.
+# It reads the pull request and its comments through the API. Do not add a
+# `ref:` to the checkout, an `npm ci`, or a step that runs a file a pull
+# request can change.
+#
+# To set the status on a pull request that had no event since this merged,
+# run this workflow by hand with its number and `dry-run` unticked.
+name: Review round
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, edited]
+  issue_comment:
+    types: [created, edited, deleted]
+  workflow_dispatch:
+    inputs:
+      pull-request:
+        description: 'The number of the pull request to set the status on.'
+        required: true
+        type: string
+      dry-run:
+        description: 'Print the status in the run summary and set nothing.'
+        type: boolean
+        default: true
+
+# A newer push or comment supersedes the run before it. Each run reads the
+# pull request as it is then, so the last one sets the status that holds.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event.issue.number || inputs.pull-request }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  status:
+    name: Set the review-round status
+    # A comment on an issue that is not a pull request has nothing to set.
+    if: ${{ github.event_name != 'issue_comment' || github.event.issue.pull_request }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      # To check out `bin/` from the merged branch.
+      contents: read
+      # To read the pull request's head commit and its comments.
+      pull-requests: read
+      # To set the status.
+      statuses: write
+
+    steps:
+      # No `ref`: for `pull_request_target` and `issue_comment` this is
+      # merged code. See above.
+      - name: Checkout the merged copy of the script
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: bin
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      # The script imports nothing but Node's own modules and `bin/`, so
+      # nothing is installed.
+      - name: Set the status
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PULL_REQUEST: ${{ github.event.pull_request.number || github.event.issue.number || inputs.pull-request }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run && 'true' || '' }}
+        run: node bin/review-round-status.mjs --pull-request "$PULL_REQUEST" ${DRY_RUN:+--dry-run}
