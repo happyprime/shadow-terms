@@ -259,7 +259,12 @@ function sync_shadow_taxonomies( int $post_id, \WP_Post $post_after, bool $updat
 		$term_args['name'] = $title_after;
 	}
 
-	wp_update_term( $term_id, $taxonomy, $term_args );
+	$updated = wp_update_term( $term_id, $taxonomy, $term_args );
+
+	// Core changes nothing when another term holds the slug. The name still follows the title.
+	if ( is_wp_error( $updated ) && isset( $term_args['name'] ) ) {
+		wp_update_term( $term_id, $taxonomy, array( 'name' => $term_args['name'] ) );
+	}
 }
 
 /**

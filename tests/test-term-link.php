@@ -146,11 +146,12 @@ class TestTermLink extends WP_UnitTestCase {
 	 * Those versions stored no link, and created no term for a title that already had one.
 	 *
 	 * @param string $title The post title.
+	 * @param string $slug  The post slug. Empty to let WordPress choose.
 	 * @return int The post ID.
 	 */
-	private function create_legacy_post( string $title ): int {
+	private function create_legacy_post( string $title, string $slug = '' ): int {
 		remove_action( 'wp_after_insert_post', 'ShadowTerms\Sync\sync_shadow_taxonomies', 10 );
-		$post_id = $this->create_post( $title );
+		$post_id = $this->create_post( $title, 'publish', $slug );
 		add_action( 'wp_after_insert_post', 'ShadowTerms\Sync\sync_shadow_taxonomies', 10, 4 );
 
 		if ( ! get_term_by( 'name', $title, 'example_connect' ) ) {
@@ -710,5 +711,38 @@ class TestTermLink extends WP_UnitTestCase {
 		$this->assertSame( $term_id, absint( get_post_meta( $post_id, '_shadow_terms_term_id', true ) ) );
 		$this->assertSame( $post_id, absint( get_term_meta( $term_id, '_shadow_terms_post_id', true ) ) );
 		$this->assertSame( array( $term_id ), $this->term_ids_named( 'Elm' ) );
+	}
+
+	/**
+	 * A title change renames the term when another term holds the post's new slug.
+	 */
+	public function test_rename_onto_a_slug_another_term_holds_renames_the_term(): void {
+		// Before 1.3.0, a term's slug came from its post's title.
+		$apple_id = $this->create_legacy_post( 'Apple', 'fuji-apple' );
+		$apple    = get_term_by( 'slug', 'apple', 'example_connect' );
+
+		if ( ! $apple ) {
+			$this->fail( 'Expected a legacy term at the slug apple.' );
+		}
+
+		$post_id = $this->create_post( 'Banana' );
+		$term_id = \ShadowTerms\API\get_term_id( $post_id );
+
+		$this->update_post(
+			$post_id,
+			array(
+				'post_title' => 'Green Apple',
+				'post_name'  => 'apple',
+			)
+		);
+
+		$term = get_term( $term_id, 'example_connect' );
+
+		$this->assertSame( 'apple', get_post_field( 'post_name', $post_id ) );
+		$this->assertSame( $term_id, \ShadowTerms\API\get_term_id( $post_id ) );
+		$this->assertSame( 'Green Apple', $term instanceof WP_Term ? $term->name : '' );
+		$this->assertSame( 'banana', $term instanceof WP_Term ? $term->slug : '' );
+		$this->assertSame( $apple->term_id, \ShadowTerms\API\get_term_id( $apple_id ) );
+		$this->assertSame( 'Apple', $this->term_name( $apple->term_id ) );
 	}
 }
