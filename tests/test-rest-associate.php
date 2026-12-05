@@ -32,13 +32,28 @@ class TestRestAssociate extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Removes the REST server created for each test.
+	 * Removes the REST server created for each test, and registers the example taxonomy again.
 	 */
 	public function tear_down(): void {
 		global $wp_rest_server;
 		$wp_rest_server = null;
 
+		\ShadowTerms\Taxonomy\register_taxonomy( 'example' );
+
 		parent::tear_down();
+	}
+
+	/**
+	 * Provides what goes wrong between finding a post's term and assigning it.
+	 *
+	 * @return array<string, array{string}> The cases.
+	 */
+	public function data_assignment_failure(): array {
+		return array(
+			// wp_set_object_terms() skips a term ID that does not exist and returns an empty list.
+			'the term is deleted'          => array( 'delete' ),
+			'the taxonomy is unregistered' => array( 'unregister' ),
+		);
 	}
 
 	/**
@@ -393,6 +408,49 @@ class TestRestAssociate extends WP_UnitTestCase {
 
 		$this->assertSame( 409, $response->get_status() );
 		$this->assertSame( 'shadow_terms_no_term', $this->error_code( $response ) );
+	}
+
+	/**
+	 * A term that cannot be assigned gives an error, not success.
+	 *
+	 * The failure happens in the `get_example_connect` filter, which core applies when the route reads the term it found.
+	 *
+	 * @dataProvider data_assignment_failure
+	 *
+	 * @param string $failure `delete` to delete the term, or `unregister` to unregister its taxonomy.
+	 */
+	public function test_term_that_cannot_be_assigned_is_an_error( string $failure ): void {
+		$acme_id    = $this->create_post( 'example', 'Acme' );
+		$article_id = $this->create_post( 'post', 'Article' );
+
+		wp_set_current_user( $this->create_user( 'editor' ) );
+
+		$fail = static function ( $term ) use ( $failure, &$fail ) {
+			remove_filter( 'get_example_connect', $fail );
+
+			if ( 'delete' === $failure ) {
+				wp_delete_term( $term->term_id, 'example_connect' );
+			} else {
+				unregister_taxonomy( 'example_connect' );
+			}
+
+			return $term;
+		};
+
+		add_filter( 'get_example_connect', $fail );
+
+		$response = $this->associate(
+			array(
+				'postId'           => $acme_id,
+				'associatedPostId' => $article_id,
+			)
+		);
+
+		\ShadowTerms\Taxonomy\register_taxonomy( 'example' );
+
+		$this->assertSame( 500, $response->get_status() );
+		$this->assertSame( 'shadow_terms_not_assigned', $this->error_code( $response ) );
+		$this->assertSame( array(), $this->term_slugs( $article_id ) );
 	}
 
 	/**
