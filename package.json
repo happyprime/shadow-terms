@@ -39,6 +39,7 @@
 		"env:test:start": "wp-env start --config .wp-env.tests.json",
 		"env:test:stop": "wp-env stop --config .wp-env.tests.json",
 		"env:test:destroy": "wp-env destroy --config .wp-env.tests.json",
-		"test:php": "wp-env run cli --config .wp-env.tests.json --env-cwd=wp-content/plugins/shadow-terms vendor/bin/phpunit"
+		"test:php": "wp-env run cli --config .wp-env.tests.json --env-cwd=wp-content/plugins/shadow-terms vendor/bin/phpunit",
+		"verify": "node bin/verify.mjs"
 	}
 }
