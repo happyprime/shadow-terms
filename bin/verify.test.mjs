@@ -24,6 +24,9 @@ import {
 	who,
 } from './verify.mjs';
 
+// A known mark that excuses one wrong answer.
+const BUG = { got: '404', why: 'bug' };
+
 test('verify.mjs checks the site when started through a symlink', () => {
 	const dir = mkdtempSync(join(tmpdir(), 'verify-'));
 	const link = join(dir, 'verify.mjs');
@@ -169,25 +172,34 @@ test('formatResult() prints PASS, FAIL, or KNOWN with what was expected and what
 		'FAIL  a: expected 200; got 403'
 	);
 	assert.equal(
-		formatResult(result({ name: 'a', known: 'bug' }, '200', '404')),
+		formatResult(result({ name: 'a', known: BUG }, '200', '404')),
 		'KNOWN a: expected 200; got 404 (bug)'
 	);
+	assert.equal(
+		formatResult(result({ name: 'a', known: BUG }, '200', '500')),
+		'FAIL  a: expected 200; got 500'
+	);
 	assert.match(
-		formatResult(result({ name: 'a', known: 'bug' }, '200', '200')),
+		formatResult(result({ name: 'a', known: BUG }, '200', '200')),
 		/^PASS {2}a: .*\n {6}note: this known failure passes now/
 	);
 });
 
-test('summarize() fails the run on a failure, not on a known failure', () => {
+test('summarize() fails the run on a failure, and on a known check that fails another way', () => {
 	const pass = result({ name: 'a' }, '200', '200');
-	const known = result({ name: 'b', known: 'bug' }, '200', '404');
+	const known = result({ name: 'b', known: BUG }, '200', '404');
 	const fail = result({ name: 'c' }, '200', '500');
+	const other = result({ name: 'd', known: BUG }, '200', '403');
 
 	assert.deepEqual(summarize([pass, known]), {
 		text: '2 checks: 1 passed, 0 failed, 1 known failures.',
 		exitCode: 0,
 	});
 	assert.equal(summarize([pass, known, fail]).exitCode, 1);
+	assert.deepEqual(summarize([pass, other]), {
+		text: '2 checks: 1 passed, 1 failed, 0 known failures.',
+		exitCode: 1,
+	});
 });
 
 test('cookieHeader() keeps the last value of each cookie and drops the attributes', () => {
@@ -292,5 +304,43 @@ test('buildChecks() marks only application password checks as known failures', (
 
 	for (const check of known) {
 		assert.equal(check.as[1], 'app', `${check.name} is marked known`);
+	}
+});
+
+test("buildChecks() marks each known check with the answer it prints for the site's wrong answer", () => {
+	const fixtures = { terms: { contact: 7 } };
+	// What the site answers an application password, which is logged out at `init`.
+	const answers = {
+		'application password: author, contact_connect in the taxonomies for post':
+			{ status: 200, code: '', body: { category: {} }, text: '{}' },
+		'application password: author, contact_connect terms': {
+			status: 404,
+			code: 'rest_no_route',
+			body: { code: 'rest_no_route' },
+			text: '{}',
+		},
+		'application password: author, assigns a contact_connect term through own post':
+			{
+				status: 200,
+				code: '',
+				body: { id: 5, categories: [1] },
+				text: '{}',
+			},
+	};
+	const known = buildChecks().filter((check) => check.known);
+
+	assert.deepEqual(
+		known.map((check) => check.name).sort(),
+		Object.keys(answers).sort()
+	);
+
+	for (const check of known) {
+		const res = result(
+			check,
+			describeExpected(check.expect, fixtures),
+			describeGot(check, answers[check.name], fixtures)
+		);
+
+		assert.match(formatResult(res), /^KNOWN /, check.name);
 	}
 });

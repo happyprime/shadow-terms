@@ -95,9 +95,11 @@ the REST error code when there is one.
   wp-admin. Its titles start with `Verify <run>`.
 - `FAIL php: ...`: the plugin logged a PHP error during the run. The line
   shows the first one.
-- `KNOWN ...`: a known bug. It does not change the exit code. The text in
-  parentheses names it. If a KNOWN check prints `PASS` with a note, the bug is
-  fixed: remove the `known` mark in `bin/verify.mjs`.
+- `KNOWN ...`: the check got the wrong answer that its `known` mark in
+  `bin/verify.mjs` names. It does not change the exit code. The text in
+  parentheses names the bug. Any other wrong answer from that check is a
+  `FAIL`. If a marked check prints `PASS` with a note, the bug is fixed:
+  remove the mark.
 
 The `KNOWN` lines come from one bug. Core accepts an application
 password only after `REST_REQUEST` is defined, and that happens after `init`.

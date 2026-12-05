@@ -508,7 +508,7 @@ function applicationPasswordChecks() {
 			request: () => get('/wp/v2/taxonomies?type=post&context=edit'),
 			expect: { status: 200, shows: 'listed for post, show_ui true' },
 			read: (body) => describeTaxonomy(body, 'contact_connect'),
-			known: APP_PASSWORD_BUG,
+			known: { got: '200, not listed', why: APP_PASSWORD_BUG },
 		},
 		{
 			name: 'application password: author, contact_connect terms',
@@ -516,7 +516,7 @@ function applicationPasswordChecks() {
 			request: () => get('/wp/v2/contact_connect?context=view'),
 			expect: { status: 200, shows: PRIVATE_TERM },
 			read: describeNames,
-			known: APP_PASSWORD_BUG,
+			known: { got: '404 rest_no_route', why: APP_PASSWORD_BUG },
 		},
 		{
 			name: 'application password: author, assigns a contact_connect term through own post',
@@ -530,7 +530,7 @@ function applicationPasswordChecks() {
 				body?.contact_connect?.includes(f.terms.contact)
 					? 'term assigned'
 					: `terms ${JSON.stringify(body?.contact_connect)}`,
-			known: APP_PASSWORD_BUG,
+			known: { got: '200, terms undefined', why: APP_PASSWORD_BUG },
 		}
 	);
 
@@ -740,26 +740,32 @@ export function statusOf(response) {
 /**
  * Builds the result of a check.
  *
+ * A check's `known` mark names the wrong answer a known bug gives, `got`, and
+ * the bug, `why`. The result keeps the bug when the check got that answer or
+ * passed. Any other wrong answer is a failure.
+ *
  * @param {object} check    The check.
  * @param {string} expected What it expected.
  * @param {string} got      What it got.
  * @returns {object} The result.
  */
 export function result(check, expected, got) {
+	const pass = expected === got;
+
 	return {
 		name: check.name,
 		expected,
 		got,
-		pass: expected === got,
-		known: check.known,
+		pass,
+		known: pass || got === check.known?.got ? check.known?.why : undefined,
 	};
 }
 
 /**
  * Formats a result as the line it prints.
  *
- * A known failure prints KNOWN and does not change the exit code. A known
- * failure that passes prints a note, because its mark is out of date.
+ * A known failure prints KNOWN and does not change the exit code. A marked
+ * check that passes prints a note, because its mark is out of date.
  *
  * @param {object} res A result.
  * @returns {string} The line.
