@@ -9,6 +9,7 @@
  * License:      GPLv2 or later
  * License URI:  https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
  * Text Domain:  shadow-terms
+ * Requires at least: 5.9
  * Requires PHP: 7.4
  *
  * This program is free software; you can redistribute it and/or modify
