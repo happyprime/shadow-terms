@@ -38,7 +38,9 @@ and are gone with the checkout.
 
 Start the comment with a heading like `## Review round 1`. The pull request's
 `review-round` status fails until the owner, a member or a collaborator posts
-one.
+one. A hook in `.claude/settings.json` also refuses a Claude Code merge from a
+checkout that has not posted one, and `bin/review-round.mjs` says what it
+cannot see.
 
 ## When a bug escapes
 
