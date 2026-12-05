@@ -371,14 +371,15 @@ function delete_term( $post_id, \WP_Post $post ): void {
  * A term with no link goes to the post with its slug, or else to the only
  * published post with its name, as on a save. So of two posts that share a
  * term from before 1.3.0, the one with the term's slug keeps it, and the
- * other gets a new term. Posts are read in batches, in order of ID, so a run
- * is repeatable.
+ * other gets a new term. A post with no title and no term is skipped: a term
+ * needs a name. Posts are read in batches, in order of ID, so a run is
+ * repeatable.
  *
  * @since 1.3.0
  *
  * @param string $post_type  The post type.
  * @param int    $batch_size The number of posts to read at once.
- * @return array{created: int, linked: int, already_linked: int, failed: array<int, string>}|\WP_Error The number of posts with each result and the error message for each post ID that failed, or an error if the post type has no shadow taxonomy.
+ * @return array{created: int, linked: int, already_linked: int, untitled: int, failed: array<int, string>}|\WP_Error The number of posts with each result and the error message for each post ID that failed, or an error if the post type has no shadow taxonomy.
  */
 function sync_post_type( string $post_type, int $batch_size = 100 ) {
 	if ( ! post_type_exists( $post_type ) ) {
@@ -411,6 +412,7 @@ function sync_post_type( string $post_type, int $batch_size = 100 ) {
 		'created'        => 0,
 		'linked'         => 0,
 		'already_linked' => 0,
+		'untitled'       => 0,
 		'failed'         => array(),
 	);
 
@@ -441,6 +443,12 @@ function sync_post_type( string $post_type, int $batch_size = 100 ) {
 			if ( $term_id ) {
 				link_term( $post->ID, $term_id );
 				++$result['linked'];
+				continue;
+			}
+
+			// wp_insert_term() refuses a name of only spaces too.
+			if ( '' === trim( $post->post_title ) ) {
+				++$result['untitled'];
 				continue;
 			}
 

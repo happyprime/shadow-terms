@@ -171,7 +171,7 @@ class TestSyncPostType extends WP_UnitTestCase {
 	 * Runs the sync on the example post type.
 	 *
 	 * @param int $batch_size The number of posts to read at once.
-	 * @return array{created: int, linked: int, already_linked: int, failed: array<int, string>} The result.
+	 * @return array{created: int, linked: int, already_linked: int, untitled: int, failed: array<int, string>} The result.
 	 */
 	private function sync( int $batch_size = 100 ): array {
 		$result = \ShadowTerms\Sync\sync_post_type( 'example', $batch_size );
@@ -189,13 +189,15 @@ class TestSyncPostType extends WP_UnitTestCase {
 	 * @param int $created        The number of terms created.
 	 * @param int $linked         The number of terms linked.
 	 * @param int $already_linked The number of posts that were already linked.
-	 * @return array{created: int, linked: int, already_linked: int, failed: array<int, string>} The result.
+	 * @param int $untitled       The number of posts skipped because they have no title.
+	 * @return array{created: int, linked: int, already_linked: int, untitled: int, failed: array<int, string>} The result.
 	 */
-	private function outcome( int $created, int $linked, int $already_linked ): array {
+	private function outcome( int $created, int $linked, int $already_linked, int $untitled = 0 ): array {
 		return array(
 			'created'        => $created,
 			'linked'         => $linked,
 			'already_linked' => $already_linked,
+			'untitled'       => $untitled,
 			'failed'         => array(),
 		);
 	}
@@ -466,15 +468,54 @@ class TestSyncPostType extends WP_UnitTestCase {
 	 * A post whose term cannot be created is reported, and the others are still handled.
 	 */
 	public function test_reports_a_post_whose_term_cannot_be_created(): void {
-		// A term needs a name.
-		$failed_id = $this->create_post_without_term( '' );
-		$post_id   = $this->create_post_without_term( 'Apple' );
-		$result    = $this->sync();
+		$failed_id = $this->create_post_without_term( 'Apple' );
+		$post_id   = $this->create_post_without_term( 'Banana' );
 
-		$this->assertSame( array( $failed_id ), array_keys( $result['failed'] ) );
-		$this->assertNotSame( '', $result['failed'][ $failed_id ] );
+		add_filter(
+			'pre_insert_term',
+			static function ( $term ) {
+				return 'Apple' === $term ? new WP_Error( 'test_refused', 'Refused.' ) : $term;
+			}
+		);
+
+		$result = $this->sync();
+
+		$this->assertSame( array( $failed_id => 'Refused.' ), $result['failed'] );
 		$this->assertSame( 1, $result['created'] );
 		$this->assert_owns_term( $post_id );
+	}
+
+	/**
+	 * A published post with no title is counted on its own and gets no term, and one with a linked term is already linked.
+	 */
+	public function test_counts_posts_with_no_title_as_untitled(): void {
+		// Core refuses a post with no title, content, or excerpt.
+		$untitled_id = $this->factory()->post->create(
+			array(
+				'post_type'    => 'example',
+				'post_title'   => '',
+				'post_content' => 'Content that lets the title be empty.',
+				'post_status'  => 'publish',
+			)
+		);
+		$emptied_id  = $this->create_post( 'Apple' );
+		$term_id     = \ShadowTerms\API\get_term_id( $emptied_id );
+
+		if ( is_wp_error( $untitled_id ) ) {
+			$this->fail( 'Failed to create the untitled post.' );
+		}
+
+		wp_update_post(
+			array(
+				'ID'         => $emptied_id,
+				'post_title' => '',
+			)
+		);
+
+		$this->assertSame( $this->outcome( 0, 0, 1, 1 ), $this->sync() );
+		$this->assertSame( 0, \ShadowTerms\API\get_term_id( $untitled_id ) );
+		$this->assertSame( $term_id, \ShadowTerms\API\get_term_id( $emptied_id ) );
+		$this->assertSame( array( $term_id => 'Apple' ), $this->all_terms() );
 	}
 
 	/**
