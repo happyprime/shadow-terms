@@ -1,0 +1,16 @@
+{
+	"hooks": {
+		"Stop": [
+			{
+				"hooks": [
+					{
+						"type": "command",
+						"command": "node \"$CLAUDE_PROJECT_DIR/bin/check-before-stop.mjs\"",
+						"timeout": 300,
+						"statusMessage": "Running the checks for what changed"
+					}
+				]
+			}
+		]
+	}
+}

@@ -28,6 +28,7 @@
 	},
 	"scripts": {
 		"lint:package": "node ./node_modules/npm-package-json-lint/dist/cli.js ./package.json",
+		"test": "node --test \"bin/**/*.test.mjs\"",
 		"env:start": "wp-env start && npm run env:seed",
 		"env:seed": "wp-env run cli --env-cwd=wp-content/plugins/shadow-terms wp eval-file .dev/seed.php",
 		"env:stop": "wp-env stop",
