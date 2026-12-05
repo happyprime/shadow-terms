@@ -113,7 +113,9 @@ describe('plan', () => {
 	});
 
 	it('runs npm test when a file under bin changed', () => {
-		assert.deepEqual(plan(changed('bin/stop-check.mjs')), [['npm', 'test']]);
+		assert.deepEqual(plan(changed('bin/stop-check.mjs')), [
+			['npm', 'test'],
+		]);
 		assert.deepEqual(plan(changed('bin/install-wp-tests.sh')), [
 			['npm', 'test'],
 		]);
@@ -144,10 +146,7 @@ describe('plan', () => {
 		'composer.lock',
 	]) {
 		it(`runs every PHP check when ${path} changed`, () => {
-			assert.deepEqual(
-				plan(changed('includes/api.php', path)),
-				ALL_PHP
-			);
+			assert.deepEqual(plan(changed('includes/api.php', path)), ALL_PHP);
 		});
 	}
 
@@ -189,7 +188,10 @@ describe('needs', () => {
 	});
 
 	it('says how to install each', () => {
-		assert.equal(needs(['composer', 'phpstan']).install, 'composer install');
+		assert.equal(
+			needs(['composer', 'phpstan']).install,
+			'composer install'
+		);
 		assert.equal(needs(['npm', 'run', 'lint:package']).install, 'npm ci');
 	});
 });

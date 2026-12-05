@@ -335,7 +335,10 @@ describe('checks turned off', () => {
 		['bin/a.test.mjs', "it.only('reads', () => {"],
 		['bin/a.test.mjs', "it.todo('reads');"],
 		['bin/a.test.mjs', "test('reads', { skip: true }, () => {"],
-		['bin/a.test.mjs', "it('reads', { timeout: 9, todo: 'later' }, () => {"],
+		[
+			'bin/a.test.mjs',
+			"it('reads', { timeout: 9, todo: 'later' }, () => {",
+		],
 		['bin/a.test.mjs', "t.skip('later');"],
 		['.github/workflows/php-checks.yml', '        continue-on-error: true'],
 		['.github/workflows/check-report.yml', '        run: npm test || true'],
@@ -560,7 +563,10 @@ describe('how it was verified', () => {
 		const lines = section({ files: [runtime], body: undefined }, title);
 
 		assert.equal(lines.length, 1);
-		contains(lines[0], "The pull request's `Verified:` line will need `verify`.");
+		contains(
+			lines[0],
+			"The pull request's `Verified:` line will need `verify`."
+		);
 		assert.equal(
 			buildReport({ files: [modified('README.md')], body: undefined })
 				.count,
@@ -590,7 +596,10 @@ describe('renderReport', () => {
 		);
 
 		assert.ok(markdown.startsWith(`${MARKER}\n### Check report\n`));
-		contains(markdown, '#### Tests removed\n\n- `tests/test-0.php` deleted');
+		contains(
+			markdown,
+			'#### Tests removed\n\n- `tests/test-0.php` deleted'
+		);
 		contains(markdown, '- `tests/test-14.php` deleted\n- and 5 more');
 		assert.ok(!markdown.includes('test-15.php'));
 		assert.ok(markdown.trimEnd().endsWith('<sub>A note.</sub>'));
@@ -698,7 +707,9 @@ describe('reportPullRequest', () => {
 	};
 
 	const writes = (calls) => calls.filter(([method]) => 'GET' !== method);
-	const deleted = [{ filename: 'tests/test-term-sync.php', status: 'removed' }];
+	const deleted = [
+		{ filename: 'tests/test-term-sync.php', status: 'removed' },
+	];
 
 	it('posts one comment when there is something to report', async () => {
 		const { api, calls } = fakeGitHub({ files: deleted });

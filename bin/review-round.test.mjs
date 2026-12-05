@@ -104,7 +104,9 @@ describe('setReviewRoundStatus', () => {
 
 			if (path.startsWith('/issues/7/comments?')) {
 				const page = Number(
-					new URL(path, 'https://example.org').searchParams.get('page')
+					new URL(path, 'https://example.org').searchParams.get(
+						'page'
+					)
 				);
 
 				return comments.slice((page - 1) * 100, page * 100);
@@ -330,7 +332,10 @@ describe('pullRequest', () => {
 			name: 'HappyPrime/Shadow-Terms#88',
 			path: join('happyprime', 'shadow-terms', '88'),
 		});
-		assert.equal(pullRequest('o', 'r.js', '12')?.path, join('o', 'r.js', '12'));
+		assert.equal(
+			pullRequest('o', 'r.js', '12')?.path,
+			join('o', 'r.js', '12')
+		);
 	});
 
 	for (const [what, parts] of [

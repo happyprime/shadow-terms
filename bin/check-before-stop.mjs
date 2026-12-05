@@ -154,7 +154,11 @@ try {
 		// Relative to the repository in a plain checkout, absolute in a worktree.
 		const stateFile = resolvePath(
 			root,
-			git('rev-parse', '--git-path', 'shadow-terms-stop-check.json').trim()
+			git(
+				'rev-parse',
+				'--git-path',
+				'shadow-terms-stop-check.json'
+			).trim()
 		);
 		const state = json(() => readFileSync(stateFile, 'utf8'));
 
