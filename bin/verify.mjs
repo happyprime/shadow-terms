@@ -459,6 +459,51 @@ function associateChecks() {
 			expect: forbidden,
 		},
 		{
+			name: 'associate: editor by cookie, postId is a post, whose type has no shadow taxonomy',
+			as: ['editor', 'cookie'],
+			request: (f) =>
+				associate({
+					postId: f.posts.append,
+					associatedPostId: f.posts.editor,
+				}),
+			expect: { status: 400, code: 'shadow_terms_no_taxonomy' },
+		},
+		{
+			name: 'associate: editor by cookie, associated post is an organization, whose type is not connected',
+			as: ['editor', 'cookie'],
+			request: (f) =>
+				associate({
+					postId: f.orgs.acme,
+					associatedPostId: f.orgs.globex,
+				}),
+			expect: { status: 400, code: 'shadow_terms_not_connected' },
+		},
+		{
+			name: 'associate: editor by cookie, organization is published with no title, so it has no term',
+			as: ['editor', 'cookie'],
+			async run(client, f) {
+				const path = `/wp/v2/organization/${f.orgs.untitled}`;
+
+				await ok(
+					client.send('POST', path, { title: '', status: 'publish' })
+				);
+
+				const response = await client.send(
+					'POST',
+					'/shadow-terms/v1/associate',
+					{
+						postId: f.orgs.untitled,
+						associatedPostId: f.posts.editor,
+					}
+				);
+
+				return {
+					expected: '409 shadow_terms_no_term',
+					got: statusOf(response),
+				};
+			},
+		},
+		{
 			name: 'associate: visitor',
 			as: ['visitor'],
 			request: (f) =>
@@ -1436,6 +1481,7 @@ async function createFixtures(site, fixtures) {
 		fuji: title('Fuji Apple'),
 		cherry: title('Cherry'),
 		damson: title('Damson'),
+		untitled: title('Untitled'),
 	};
 	const published = ['acme', 'globex', ...ASSOCIATE_ORGS];
 
@@ -1511,6 +1557,15 @@ async function createFixtures(site, fixtures) {
 		'editor',
 		'organization',
 		titles.cherry,
+		'draft',
+		{ content: 'Content that lets the title be empty.' }
+	);
+	fixtures.orgs.untitled = await createPost(
+		site,
+		fixtures,
+		'editor',
+		'organization',
+		titles.untitled,
 		'draft',
 		{ content: 'Content that lets the title be empty.' }
 	);
