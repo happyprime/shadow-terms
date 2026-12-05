@@ -129,47 +129,124 @@ function create_term( \WP_Post $post, string $taxonomy ) {
 }
 
 /**
- * Finds the ID of a post's shadow term.
- *
- * A link counts only when both halves agree. The post's title finds a term
- * with no link, such as one created before 1.3.0, if no other post owns it.
+ * Checks whether a published post of a post's type, other than the post, has a title.
  *
  * @since 1.3.0
  *
- * @param int    $post_id  The post ID.
- * @param string $taxonomy The shadow taxonomy.
- * @param string $title    The name of a term with no link that can be the post's. Empty to find only a linked term.
+ * @param \WP_Post $post  The post.
+ * @param string   $title The title.
+ * @return bool True if another published post of the type has the title.
+ */
+function title_is_shared( \WP_Post $post, string $title ): bool {
+	$query = new \WP_Query(
+		array(
+			'post_type'              => $post->post_type,
+			'post_status'            => 'publish',
+			'title'                  => $title,
+			'fields'                 => 'ids',
+			// One of the two can be the post itself.
+			'posts_per_page'         => 2,
+			'no_found_rows'          => true,
+			'update_post_meta_cache' => false,
+			'update_post_term_cache' => false,
+		)
+	);
+
+	foreach ( is_array( $query->posts ) ? $query->posts : array() as $found_id ) {
+		if ( is_numeric( $found_id ) && (int) $found_id !== $post->ID ) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/**
+ * Finds the ID of a post's shadow term.
+ *
+ * A link counts only when both halves agree. With no link, a version's title
+ * can find a term with that name and no owner, such as one created before
+ * 1.3.0. The term must have the slug of a version, or no other published
+ * post of the type may have the title.
+ *
+ * @since 1.3.0
+ *
+ * @param int        $post_id  The post ID.
+ * @param string     $taxonomy The shadow taxonomy.
+ * @param \WP_Post[] $versions Versions of the post that is published or being published, in the order to try their titles. Empty to find only a linked term.
  * @return int The term ID. 0 if the post has no term.
  */
-function find_term_id( int $post_id, string $taxonomy, string $title ): int {
+function find_term_id( int $post_id, string $taxonomy, array $versions ): int {
 	$term_id = absint( get_post_meta( $post_id, '_shadow_terms_term_id', true ) );
 
 	if ( $term_id && is_linked( $post_id, $term_id ) && get_term( $term_id, $taxonomy ) instanceof \WP_Term ) {
 		return $term_id;
 	}
 
-	if ( '' === $title ) {
-		return 0;
-	}
+	$slugs = wp_list_pluck( $versions, 'post_name' );
+	$tried = array();
 
-	$term_ids = get_terms(
-		array(
-			'taxonomy'   => $taxonomy,
-			'name'       => $title,
-			'hide_empty' => false,
-			'fields'     => 'ids',
-		)
-	);
+	foreach ( $versions as $version ) {
+		if ( '' === $version->post_title || in_array( $version->post_title, $tried, true ) ) {
+			continue;
+		}
 
-	foreach ( is_array( $term_ids ) ? $term_ids : array() as $candidate_id ) {
-		$owner_id = absint( get_term_meta( (int) $candidate_id, '_shadow_terms_post_id', true ) );
+		$tried[] = $version->post_title;
 
-		if ( 0 === $owner_id || $post_id === $owner_id ) {
-			return (int) $candidate_id;
+		$terms = get_terms(
+			array(
+				'taxonomy'   => $taxonomy,
+				'name'       => $version->post_title,
+				'hide_empty' => false,
+				'orderby'    => 'term_id',
+			)
+		);
+
+		$unowned = array();
+
+		foreach ( is_array( $terms ) ? $terms : array() as $term ) {
+			$owner_id = absint( get_term_meta( $term->term_id, '_shadow_terms_post_id', true ) );
+
+			if ( $owner_id && is_linked( $owner_id, $term->term_id ) ) {
+				continue;
+			}
+
+			if ( in_array( $term->slug, $slugs, true ) ) {
+				return $term->term_id;
+			}
+
+			$unowned[] = $term->term_id;
+		}
+
+		if ( array() !== $unowned && ! title_is_shared( $version, $version->post_title ) ) {
+			return $unowned[0];
 		}
 	}
 
 	return 0;
+}
+
+/**
+ * Checks whether a post that stops being published may delete the shadow term found for it.
+ *
+ * A term with no link may be the term of another published post with its
+ * name. That post keeps it.
+ *
+ * @since 1.3.0
+ *
+ * @param \WP_Post $post    The post.
+ * @param int      $term_id The term ID.
+ * @return bool True if the term may be deleted.
+ */
+function may_delete_term( \WP_Post $post, int $term_id ): bool {
+	// A term stores only the post that created or adopted it. A plugin that copies a post can overwrite the post's half.
+	if ( absint( get_term_meta( $term_id, '_shadow_terms_post_id', true ) ) === $post->ID ) {
+		return true;
+	}
+
+	$term = get_term( $term_id );
+
+	return $term instanceof \WP_Term && ! title_is_shared( $post, $term->name );
 }
 
 /**
@@ -210,20 +287,21 @@ function sync_shadow_taxonomies( int $post_id, \WP_Post $post_after, bool $updat
 		return;
 	}
 
-	// A post that was not published has no term, so a term with its title belongs to another post.
-	$term_id = find_term_id( $post_id, $taxonomy, 'publish' === $status_before ? $title_before : '' );
-
 	// If the post transitioned from published to not published, remove its term.
 	if ( 'publish' !== $status_after ) {
-		if ( $term_id ) {
+		$term_id = find_term_id( $post_id, $taxonomy, null === $post_before ? array() : array( $post_before ) );
+
+		if ( $term_id && may_delete_term( $post_after, $term_id ) ) {
 			update_post_meta( $post_id, "{$taxonomy}_associated_posts", get_objects_in_term( $term_id, $taxonomy ) );
 			wp_delete_term( $term_id, $taxonomy );
 		}
 
-		delete_post_meta( $post_id, '_shadow_terms_term_id' );
-
 		return;
 	}
+
+	// The title before the save finds the term of a post renamed in this save.
+	// The title after it finds a term kept while the title was empty.
+	$term_id = find_term_id( $post_id, $taxonomy, null === $post_before ? array( $post_after ) : array( $post_before, $post_after ) );
 
 	// If a published post has no term, create one and restore its stored associations.
 	if ( 0 === $term_id ) {
@@ -282,7 +360,7 @@ function delete_term( $post_id, \WP_Post $post ): void {
 
 	$term_id = API\get_term_id( $post->ID );
 
-	if ( 0 !== $term_id ) {
+	if ( 0 !== $term_id && may_delete_term( $post, $term_id ) ) {
 		wp_delete_term( $term_id, "{$post->post_type}_connect" );
 	}
 }
@@ -290,8 +368,11 @@ function delete_term( $post_id, \WP_Post $post ): void {
 /**
  * Creates or links the shadow term of each published post of a post type.
  *
- * Posts are read in batches, in order of ID. Of two posts that share a term
- * from before 1.3.0, the post with the lower ID keeps the term on every run.
+ * A term with no link goes to the post with its slug, or else to the only
+ * published post with its name, as on a save. So of two posts that share a
+ * term from before 1.3.0, the one with the term's slug keeps it, and the
+ * other gets a new term. Posts are read in batches, in order of ID, so a run
+ * is repeatable.
  *
  * @since 1.3.0
  *
@@ -350,7 +431,7 @@ function sync_post_type( string $post_type, int $batch_size = 100 ) {
 		$read  = count( $posts );
 
 		foreach ( $posts as $post ) {
-			$term_id = find_term_id( $post->ID, $taxonomy, $post->post_title );
+			$term_id = find_term_id( $post->ID, $taxonomy, array( $post ) );
 
 			if ( $term_id && is_linked( $post->ID, $term_id ) ) {
 				++$result['already_linked'];

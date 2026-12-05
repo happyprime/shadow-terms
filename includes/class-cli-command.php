@@ -25,9 +25,9 @@ class CLI_Command {
 	 * before version 1.3.0 is linked to it. Posts that are not published are
 	 * skipped. A second run changes nothing.
 	 *
-	 * Posts are read 100 at a time, in order of ID. When posts with one title
-	 * share a term from before 1.3.0, the post with the lowest ID keeps the
-	 * term and its associations, and each other post gets a new term.
+	 * When posts with one title share a term from before 1.3.0, the post with
+	 * the term's slug keeps the term and its associations, and each other post
+	 * gets a new term.
 	 *
 	 * ## OPTIONS
 	 *

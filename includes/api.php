@@ -56,10 +56,10 @@ function get_term_id( int $post_id ): int {
 		return 0;
 	}
 
-	// A post that is not published has no term, so a term with its title belongs to another post.
-	$title = 'publish' === $post->post_status ? $post->post_title : '';
+	// Only a published post can take a term by its title, so a draft never reaches another post's term.
+	$versions = 'publish' === $post->post_status ? array( $post ) : array();
 
-	return \ShadowTerms\Sync\find_term_id( $post->ID, $taxonomy, $title );
+	return \ShadowTerms\Sync\find_term_id( $post->ID, $taxonomy, $versions );
 }
 
 /**
@@ -87,12 +87,12 @@ function get_post_id( int $term_id ): int {
 
 	$owner_id = absint( get_term_meta( $term->term_id, '_shadow_terms_post_id', true ) );
 
-	// get_post( 0 ) returns the global post.
-	if ( $owner_id && get_post( $owner_id ) ) {
+	// The post must link back. An imported term can name a post ID from another site.
+	if ( $owner_id && \ShadowTerms\Sync\is_linked( $owner_id, $term->term_id ) ) {
 		return $owner_id;
 	}
 
-	// A term created before 1.3.0 has no stored post.
+	// A term with no link, such as one created before 1.3.0, has only its name.
 	$query = new \WP_Query(
 		[
 			'post_type'              => $post_type,
