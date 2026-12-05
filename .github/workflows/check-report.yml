@@ -1,0 +1,81 @@
+# Comment on a pull request that changes how it is checked, or does not say
+# how it was verified.
+#
+# The comment lists an edit to a workflow, to PHPCS's, PHPStan's or
+# PHPUnit's configuration, to the test sites or what they load, to a hook,
+# or to `scripts` in `package.json` or `composer.json`; a deleted or skipped
+# test; a new ignore comment; a workflow line that lets a failing step pass;
+# and a change to the plugin's PHP whose description does not name `verify`.
+# The rules are in `bin/check-report.mjs`. It reports and never fails the
+# pull request. Do not make it a required check.
+#
+# This runs on `pull_request_target`, not `pull_request`, so that a pull
+# request cannot edit the report that judges it. GitHub takes this file, and
+# the checkout below takes `bin/`, from a branch that is already merged, never
+# from the pull request. A change to either takes effect once it is merged.
+#
+# The token here can write, and a pull request from a fork gets it too. So
+# this job must never check out, install or run the pull request's code. It
+# reads the changes through the API, as text. Do not add a `ref:` to the
+# checkout, an `npm ci`, or a step that runs a file a pull request can change.
+#
+# To try a change to the report before it merges, run this workflow by hand
+# from the branch, with a pull request's number and `dry-run` ticked.
+name: Check report
+
+on:
+  pull_request_target:
+    # `edited` is a change to the description, where the `Verified:` line is.
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pull-request:
+        description: 'The number of the pull request to report on.'
+        required: true
+        type: string
+      dry-run:
+        description: 'Print the report in the run summary and post no comment.'
+        type: boolean
+        default: true
+
+# A newer push or edit supersedes the run before it.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || inputs.pull-request }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    name: Report on the checks
+    # Dependabot writes no `Verified:` line, so each of its pull requests
+    # would get the same comment.
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.user.login != 'dependabot[bot]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+
+    steps:
+      # No `ref`: for `pull_request_target` this is merged code. See above.
+      - name: Checkout the merged copy of the report
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: bin
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      # The script imports nothing but Node's own modules, so nothing is
+      # installed.
+      - name: Report
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PULL_REQUEST: ${{ github.event.pull_request.number || inputs.pull-request }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run && '--dry-run' || '' }}
+        run: node bin/report-checks.mjs --pull-request "$PULL_REQUEST" $DRY_RUN
