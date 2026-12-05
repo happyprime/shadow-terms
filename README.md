@@ -180,15 +180,17 @@ The site editor previews the block unfiltered. The front end shows only related 
 
 ## Development
 
-Requires Docker, Node 20 or later, and Composer.
+Requires Docker, Node 24, and Composer.
 
 ```sh
 composer install
-npm install
+npm ci
 npm run env:start
 ```
 
 The site runs at http://localhost:8940 (`admin` / `password`) on WordPress 7.1 with Twenty Twenty-Five. `.dev/mu-plugins/shadow-terms-demo.php` registers `organization` and `person` post types and adds Shadow Terms support so posts and people can be assigned an organization. `.dev/seed.php` creates four organizations (Umbrella Labs is a draft), three people, and three posts associated with them. Each organization page lists its related posts and people.
+
+[AGENTS.md](AGENTS.md) says how to change the plugin: which checks run on your machine and which on a pull request, how to verify a change on the running site, and what a pull request must say. [REVIEW.md](REVIEW.md) lists what to check in a diff.
 
 Checks:
 
@@ -196,11 +198,16 @@ Checks:
 composer phpcs
 composer phpstan
 npm run lint:package
+npm test
 npm run env:test:start
 npm run test:php
+npm run test:php:multisite
+npm run verify
 ```
 
-PHPUnit runs in a second environment on port 8941 so it does not reset the demo site. The test site answers as `example.org`, as CI's does, because under wp-env's `localhost` `wp_mail()` refuses its own From address. CI installs its own test library on the runner. `npm run env:stop` and `npm run env:test:stop` stop the environments.
+PHPUnit runs in a second environment on port 8941 so it does not reset the demo site. The test site answers as `example.org`, as CI's does, because under wp-env's `localhost` `wp_mail()` refuses its own From address. CI installs its own test library on the runner. `npm run verify` sends real requests to the demo site, so it must be running. `npm run env:stop` and `npm run env:test:stop` stop the environments.
+
+`npm run env:floor:start`, then `npm run test:php:floor`, runs PHPUnit on PHP 7.4 and WordPress 5.9, the oldest the plugin supports. Pull requests do not run it.
 
 ## Changelog
 
