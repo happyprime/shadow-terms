@@ -13,10 +13,13 @@ vendor/
 .npmpackagejsonlintrc.json
 .phpunit.result.cache
 .wordpress-org/
+.wp-env.floor.json
 .wp-env.json
 .wp-env.override.json
 .wp-env.tests.json
+AGENTS.md
 blueprint.json
+CLAUDE.md
 composer.json
 composer.lock
 package.json
@@ -25,4 +28,5 @@ phpcs.xml.dist
 phpstan.neon.dist
 phpunit.xml.dist
 README.md
+REVIEW.md
 SECURITY.md
