@@ -14,7 +14,7 @@ add_filter( 'shadow_terms_register_taxonomy_args', __NAMESPACE__ . '\filter_taxo
 add_filter( 'pre_render_block', __NAMESPACE__ . '\filter_related_query', 10, 2 );
 
 /**
- * Registers the organization and person post types.
+ * Registers the organization, person, and contact post types.
  */
 function register_post_types(): void {
 	register_post_type(
@@ -49,8 +49,26 @@ function register_post_types(): void {
 		)
 	);
 
+	// Not publicly queryable and not in the REST API, so its shadow terms get the
+	// plugin's limited REST controller.
+	register_post_type(
+		'contact',
+		array(
+			'label'     => 'Contacts',
+			'labels'    => array(
+				'name'          => 'Contacts',
+				'singular_name' => 'Contact',
+			),
+			'public'    => false,
+			'show_ui'   => true,
+			'menu_icon' => 'dashicons-id',
+			'supports'  => array( 'title' ),
+		)
+	);
+
 	// Posts and people can be assigned an organization's shadow term.
 	add_post_type_support( 'organization', 'shadow-terms', array( 'post', 'person' ) );
+	add_post_type_support( 'contact', 'shadow-terms', array( 'post' ) );
 }
 
 /**
