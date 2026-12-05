@@ -307,8 +307,6 @@ async function sendAssociate(client, postId, associatedPostId) {
 /**
  * Reads a post back to see whether it holds an organization_connect term.
  *
- * The associate response's `posts` is not read: it stops at ten posts (#83).
- *
  * @param {Client} client The client.
  * @param {number} postId The post.
  * @param {number} termId The term ID.
