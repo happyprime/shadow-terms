@@ -248,6 +248,7 @@ function handle_rest_associate( \WP_REST_Request $request ): \WP_REST_Response {
 		[
 			'fields'                 => 'ids',
 			'post_type'              => $associated_post->post_type,
+			'posts_per_page'         => -1,
 			'no_found_rows'          => true,
 			'update_post_meta_cache' => false,
 			'update_term_meta_cache' => false,

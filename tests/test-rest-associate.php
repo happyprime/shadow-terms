@@ -2,13 +2,13 @@
 /**
  * Class TestRestAssociate
  *
- * Tests request validation and permissions for the associate endpoint.
+ * Tests request validation, permissions, and responses for the associate endpoint.
  *
  * @package shadow-terms
  */
 
 /**
- * Test request validation and permissions for the associate endpoint.
+ * Test request validation, permissions, and responses for the associate endpoint.
  */
 class TestRestAssociate extends WP_UnitTestCase {
 
@@ -270,6 +270,62 @@ class TestRestAssociate extends WP_UnitTestCase {
 
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertSame( array( $article_id ), get_post_meta( $acme_id, 'example_connect_associated_posts', true ) );
+	}
+
+	/**
+	 * The response lists every associated post, past the site's posts_per_page.
+	 *
+	 * @dataProvider data_shadow_post_status
+	 *
+	 * @param string $status The shadow post's status.
+	 */
+	public function test_response_lists_every_associated_post( string $status ): void {
+		$acme_id        = $this->create_post( 'example', 'Acme', 0, $status );
+		$posts_per_page = (int) get_option( 'posts_per_page' );
+		$article_ids    = array();
+
+		wp_set_current_user( $this->create_user( 'editor' ) );
+
+		for ( $i = 1; $i <= $posts_per_page; $i++ ) {
+			$article_id    = $this->create_post( 'post', "Article {$i}" );
+			$article_ids[] = $article_id;
+
+			$this->associate(
+				array(
+					'postId'           => $acme_id,
+					'associatedPostId' => $article_id,
+				)
+			);
+		}
+
+		$last_id       = $this->create_post( 'post', 'Last article' );
+		$article_ids[] = $last_id;
+
+		$response = $this->associate(
+			array(
+				'postId'           => $acme_id,
+				'associatedPostId' => $last_id,
+			)
+		);
+
+		$data = (array) $response->get_data();
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertTrue( $data['success'] );
+		$this->assertSame( '', $data['message'] );
+		$this->assertEqualsCanonicalizing( $article_ids, $data['posts'] );
+	}
+
+	/**
+	 * Returns the statuses of a shadow post that the route handles in different ways.
+	 *
+	 * @return array<string, array{string}> The statuses.
+	 */
+	public function data_shadow_post_status(): array {
+		return array(
+			'published' => array( 'publish' ),
+			'draft'     => array( 'draft' ),
+		);
 	}
 
 	/**
