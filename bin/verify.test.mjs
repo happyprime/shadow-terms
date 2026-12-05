@@ -1,5 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import {
 	buildChecks,
@@ -18,6 +23,29 @@ import {
 	summarize,
 	who,
 } from './verify.mjs';
+
+test('verify.mjs checks the site when started through a symlink', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'verify-'));
+	const link = join(dir, 'verify.mjs');
+
+	symlinkSync(fileURLToPath(new URL('verify.mjs', import.meta.url)), link);
+
+	try {
+		// Nothing listens on port 9, so the script must fail.
+		const run = spawnSync(process.execPath, [link], {
+			encoding: 'utf8',
+			env: { ...process.env, VERIFY_URL: 'http://127.0.0.1:9' },
+		});
+
+		assert.match(
+			run.stdout,
+			/^FAIL {2}site: expected http:\/\/127\.0\.0\.1:9/
+		);
+		assert.equal(run.status, 1);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
 
 test('who() names the role and how it signs in', () => {
 	assert.equal(who('visitor'), 'visitor');

@@ -11,6 +11,7 @@
  * Start the site with `npm run env:start`. The users and passwords come from
  * `.dev/seed.php`. Set VERIFY_URL to check a site on another address.
  */
+import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const BASE_URL = (process.env.VERIFY_URL || 'http://localhost:8940').replace(
@@ -1427,8 +1428,27 @@ async function main() {
 	process.exitCode = summary.exitCode;
 }
 
-// `import.meta.main` needs Node 24.2. On an older Node it is undefined, and the
-// script would check nothing and exit 0.
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+/**
+ * Says whether Node runs this file as its main script.
+ *
+ * `import.meta.main` needs Node 24.2. On an older Node it is undefined, and
+ * the script would check nothing and exit 0. `process.argv[1]` keeps a
+ * symlink in its path, such as macOS's `/tmp`, and `import.meta.url` does
+ * not, so both are resolved.
+ *
+ * @returns {boolean} Whether this file is the main script.
+ */
+function isMain() {
+	try {
+		return (
+			realpathSync(process.argv[1]) ===
+			realpathSync(fileURLToPath(import.meta.url))
+		);
+	} catch {
+		return false;
+	}
+}
+
+if (isMain()) {
 	await main();
 }
