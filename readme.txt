@@ -36,6 +36,8 @@ Support can be added to a custom post type with code like:
 
 With the example above, whenever an `organization` is created, a term with the same name will be created under the `organization_connect` taxonomy. When a person or press release is edited, that term will be available for assignment through standard WordPress taxonomy interfaces.
 
+The post types can also be separate arguments: `add_post_type_support( 'organization', 'shadow-terms', 'person', 'press-release' )`.
+
 Code can then be written to query and display all people or press releases related to an organization.
 
 ## Frequently Asked Questions
