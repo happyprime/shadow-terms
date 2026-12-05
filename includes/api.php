@@ -108,6 +108,9 @@ function get_post_id( int $term_id ): int {
 /**
  * Retrieve a list of post types that a shadow taxonomy supports.
  *
+ * Support that names no post types gives a `_doing_it_wrong()` notice, once
+ * for each post type.
+ *
  * @since 1.0.0
  *
  * @param string $post_type The post type connected with the shadow taxonomy.
@@ -115,11 +118,33 @@ function get_post_id( int $term_id ): int {
  *               the shadow taxonomy.
  */
 function get_connected_post_types( string $post_type ): array {
+	static $warned = array();
+
 	$supports = get_all_post_type_supports( $post_type );
 
-	if ( isset( $supports['shadow-terms'] ) && is_array( $supports['shadow-terms'] ) && is_array( $supports['shadow-terms'][0] ) ) {
-		return $supports['shadow-terms'][0];
+	if ( ! isset( $supports['shadow-terms'] ) ) {
+		return array();
 	}
 
-	return array();
+	// Core stores `true` with no names, `array( array( ... ) )` for an array, and `array( ... )` for separate names.
+	$args       = is_array( $supports['shadow-terms'] ) ? $supports['shadow-terms'] : array();
+	$names      = isset( $args[0] ) && is_array( $args[0] ) ? $args[0] : $args;
+	$post_types = array_values( array_filter( $names, 'is_string' ) );
+
+	if ( array() === $post_types && ! isset( $warned[ $post_type ] ) ) {
+		$warned[ $post_type ] = true;
+
+		_doing_it_wrong(
+			'add_post_type_support()',
+			sprintf(
+				/* translators: 1: Post type name. 2: Feature name. */
+				esc_html__( 'The %1$s post type supports %2$s with no post types to connect, so no editor shows its terms. Pass an array of post types after %2$s.', 'shadow-terms' ),
+				'<code>' . esc_html( $post_type ) . '</code>',
+				'<code>shadow-terms</code>'
+			),
+			'1.3.0'
+		);
+	}
+
+	return $post_types;
 }
