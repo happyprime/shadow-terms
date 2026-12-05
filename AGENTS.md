@@ -56,8 +56,9 @@ edit them in this repository.
   person. Say what you tried and what each attempt showed.
 * `.claude/settings.json` holds a Stop hook. When a Claude Code turn ends, it
   runs PHPCS and PHPStan on changed PHP, `npm test` when a file under `bin/`
-  changed, and `npm run lint:package` when `package.json` changed. It does
-  not run PHPUnit. It skips a check whose tool is not installed and names it.
+  or one the tests read changed (`plugin.php`, `readme.txt`,
+  `.wp-env.floor.json`), and `npm run lint:package` when `package.json` or
+  `.npmpackagejsonlintrc.json` changed. It does not run PHPUnit. It skips a check whose tool is not installed and names it.
   It sends a failure back twice. The third ends the turn and tells the person.
 * The check report comments on a pull request that changes a check's
   configuration or what the dev site loads, deletes or skips a test, or adds
