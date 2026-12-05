@@ -1,7 +1,7 @@
 /**
  * Runs the cheap checks for what changed when a Claude Code turn ends: PHPCS
- * and PHPStan for PHP, `npm test` for `bin/`, and `npm run lint:package` for
- * `package.json`.
+ * and PHPStan for PHP, `npm test` for `bin/` and what its tests read, and
+ * `npm run lint:package` for `package.json` and its linter's rules.
  *
  * `.claude/settings.json` runs this as a Stop hook. It reads the hook's JSON
  * from standard input and answers with JSON on standard output:
@@ -83,7 +83,6 @@ const run = ([file, ...args]) =>
 		const child = spawn(file, args, {
 			cwd: root,
 			shell: 'win32' === process.platform,
-			// Colour codes are noise in what Claude reads.
 			env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' },
 		});
 

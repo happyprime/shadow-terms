@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
 	ATTEMPTS,
+	WATCHED,
 	blockReason,
 	clip,
 	decide,
@@ -92,6 +93,7 @@ describe('plan', () => {
 				)
 			),
 			[
+				['npm', 'test'],
 				[
 					'composer',
 					'phpcs',
@@ -118,6 +120,24 @@ describe('plan', () => {
 		]);
 		assert.deepEqual(plan(changed('bin/install-wp-tests.sh')), [
 			['npm', 'test'],
+		]);
+	});
+
+	it('runs npm test when a file the floor test reads changed', () => {
+		assert.deepEqual(plan(changed('readme.txt')), [['npm', 'test']]);
+		assert.deepEqual(plan(changed('.wp-env.floor.json')), [
+			['npm', 'test'],
+		]);
+		assert.deepEqual(plan(changed('plugin.php')), [
+			['npm', 'test'],
+			['composer', 'phpcs', '--', 'plugin.php'],
+			['composer', 'phpstan'],
+		]);
+	});
+
+	it('runs lint:package when its rules changed', () => {
+		assert.deepEqual(plan(changed('.npmpackagejsonlintrc.json')), [
+			['npm', 'run', 'lint:package'],
 		]);
 	});
 
@@ -165,9 +185,24 @@ describe('plan', () => {
 	});
 
 	it('runs nothing when no file a check reads changed', () => {
-		assert.deepEqual(plan(changed('README.md', 'readme.txt')), []);
+		assert.deepEqual(plan(changed('README.md', '.wp-env.json')), []);
 		assert.deepEqual(plan(changed('package-lock.json')), []);
 		assert.deepEqual(plan([]), []);
+	});
+
+	it('watches each file outside bin that a planned check reads', () => {
+		for (const path of [
+			'package.json',
+			'.npmpackagejsonlintrc.json',
+			'readme.txt',
+			'.wp-env.floor.json',
+			'phpcs.xml.dist',
+			'phpstan.neon.dist',
+			'composer.json',
+			'composer.lock',
+		]) {
+			assert.ok(WATCHED.includes(path), `${path} is not watched`);
+		}
 	});
 });
 
@@ -201,7 +236,7 @@ describe('clip', () => {
 		assert.equal(clip('\n one error \n'), 'one error');
 	});
 
-	it('removes colour codes', () => {
+	it('removes color codes', () => {
 		assert.equal(
 			clip('\u001b[31mERROR\u001b[0m | \u001b[1mMissing\u001b[0m'),
 			'ERROR | Missing'

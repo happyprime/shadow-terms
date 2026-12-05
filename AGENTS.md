@@ -47,7 +47,7 @@ edit them in this repository.
 
 ## When a check fails
 
-* Fix the cause. Never skip, disable or loosen a check to get it green: no
+* Fix the cause. Never skip, disable or loosen a check to make it pass: no
   new `phpcs:ignore`, `@phpstan-ignore`, `ignoreErrors` entry or
   `markTestSkipped()`, and no edit to the check's configuration. The one
   exception is a check that is wrong for that line. Then a comment on the
@@ -56,8 +56,9 @@ edit them in this repository.
   person. Say what you tried and what each attempt showed.
 * `.claude/settings.json` holds a Stop hook. When a Claude Code turn ends, it
   runs PHPCS and PHPStan on changed PHP, `npm test` when a file under `bin/`
-  changed, and `npm run lint:package` when `package.json` changed. It does
-  not run PHPUnit. It skips a check whose tool is not installed and names it.
+  or one the tests read changed (`plugin.php`, `readme.txt`,
+  `.wp-env.floor.json`), and `npm run lint:package` when `package.json` or
+  `.npmpackagejsonlintrc.json` changed. It does not run PHPUnit. It skips a check whose tool is not installed and names it.
   It sends a failure back twice. The third ends the turn and tells the person.
 * The check report comments on a pull request that changes a check's
   configuration or what the dev site loads, deletes or skips a test, or adds
@@ -120,6 +121,9 @@ changed.
   triggers.
 * Post each review round on the pull request. REVIEW.md says how, and what to
   do when a bug gets past review.
+* The merge guard in `.claude/settings.json` sees only Claude Code's GitHub
+  tools. A round posted with `gh pr comment` is not recorded, and
+  `gh pr merge` is not guarded. The `review-round` status sees every comment.
 
 ## Project management
 

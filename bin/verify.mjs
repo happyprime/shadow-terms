@@ -11,6 +11,7 @@
  * Start the site with `npm run env:start`. The users and passwords come from
  * `.dev/seed.php`. Set VERIFY_URL to check a site on another address.
  */
+import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const BASE_URL = (process.env.VERIFY_URL || 'http://localhost:8940').replace(
@@ -133,6 +134,20 @@ export function describeNames(body) {
 }
 
 /**
+ * Says whether a post in a response holds a term.
+ *
+ * @param {object|null} body     The response body.
+ * @param {string}      taxonomy The taxonomy.
+ * @param {number}      termId   The term ID.
+ * @returns {string} `term assigned`, or the post's terms in the taxonomy.
+ */
+export function describeAssigned(body, taxonomy, termId) {
+	return body?.[taxonomy]?.includes(termId)
+		? 'term assigned'
+		: `terms ${JSON.stringify(body?.[taxonomy])}`;
+}
+
+/**
  * Builds a GET request.
  *
  * @param {string} path The REST path.
@@ -236,9 +251,11 @@ function panelChecks() {
 					}),
 				expect: { status: 200, shows: 'term assigned' },
 				read: (body, f) =>
-					body?.organization_connect?.includes(f.terms.acme)
-						? 'term assigned'
-						: `terms ${JSON.stringify(body?.organization_connect)}`,
+					describeAssigned(
+						body,
+						'organization_connect',
+						f.terms.acme
+					),
 			}
 		);
 	}
@@ -259,30 +276,104 @@ const ASSOCIATE_MATRIX = [
 	['administrator', 'other', 200],
 ];
 
+// The panel checks give each role's post the Acme term, so a call with Acme
+// finds its term on the post whatever the route did. Each way of signing in,
+// with own or another user's post, gets an organization whose term no post
+// holds yet.
+const ASSOCIATE_ORGS = ['cookie own', 'cookie other', 'app own', 'app other'];
+
+const ASSOCIATED = {
+	expect: { status: 200, shows: 'success true' },
+	read: (body) => `success ${body?.success}`,
+};
+
+/**
+ * Calls the associate route and describes its answer.
+ *
+ * @param {Client} client           The client.
+ * @param {number} postId           The post whose shadow term is assigned.
+ * @param {number} associatedPostId The post that receives the term.
+ * @returns {Promise<string>} The description, `200, success true` when the route reports success.
+ */
+async function sendAssociate(client, postId, associatedPostId) {
+	const response = await client.send('POST', '/shadow-terms/v1/associate', {
+		postId,
+		associatedPostId,
+	});
+
+	return describeGot(ASSOCIATED, response, {});
+}
+
+/**
+ * Reads a post back to see whether it holds an organization_connect term.
+ *
+ * The associate response's `posts` is not read: it stops at ten posts (#83).
+ *
+ * @param {Client} client The client.
+ * @param {number} postId The post.
+ * @param {number} termId The term ID.
+ * @returns {Promise<string>} The description from `describeAssigned()`.
+ */
+async function readTerm(client, postId, termId) {
+	const response = await ok(
+		client.send('GET', `/wp/v2/posts/${postId}?context=edit`)
+	);
+
+	return describeAssigned(response.body, 'organization_connect', termId);
+}
+
 /**
  * Builds the checks for the associate route.
+ *
+ * `success: true` must mean the term is on the post, so a call expected to
+ * succeed reads the post back.
  *
  * @returns {object[]} The checks.
  */
 function associateChecks() {
-	const success = { status: 200, shows: 'success true' };
+	const reported = describeExpected(ASSOCIATED.expect, {});
 	const forbidden = { status: 403, code: 'rest_forbidden' };
-	const readSuccess = (body) => `success ${body?.success}`;
 	const checks = [];
 
 	for (const auth of ['cookie', 'app']) {
 		for (const [role, whose, status] of ASSOCIATE_MATRIX) {
+			const name = `associate: ${who(role, auth)}, ${'own' === whose ? 'own post' : "another user's post"}`;
+			const target = (f) =>
+				f.posts['own' === whose ? role : otherRole(role)];
+			const org = `${auth} ${whose}`;
+
+			if (200 !== status) {
+				checks.push({
+					name,
+					as: [role, auth],
+					request: (f) =>
+						associate({
+							postId: f.orgs.acme,
+							associatedPostId: target(f),
+						}),
+					expect: forbidden,
+				});
+				continue;
+			}
+
 			checks.push({
-				name: `associate: ${who(role, auth)}, ${'own' === whose ? 'own post' : "another user's post"}`,
+				name,
 				as: [role, auth],
-				request: (f) =>
-					associate({
-						postId: f.orgs.acme,
-						associatedPostId:
-							f.posts['own' === whose ? role : otherRole(role)],
-					}),
-				expect: 200 === status ? success : forbidden,
-				read: readSuccess,
+				async run(client, f) {
+					const got = await sendAssociate(
+						client,
+						f.orgs[org],
+						target(f)
+					);
+
+					return {
+						expected: `${reported}, term assigned`,
+						got:
+							reported === got
+								? `${got}, ${await readTerm(client, target(f), f.terms[org])}`
+								: got,
+					};
+				},
 			});
 		}
 	}
@@ -324,13 +415,38 @@ function associateChecks() {
 		{
 			name: "associate: editor by cookie, organization is another user's draft",
 			as: ['editor', 'cookie'],
-			request: (f) =>
-				associate({
-					postId: f.orgs.draft,
-					associatedPostId: f.posts.editor,
-				}),
-			expect: success,
-			read: readSuccess,
+			// A draft has no term. The route stores the post, and publishing
+			// gives it the term. This publishes the draft, so it runs after
+			// the checks that need a draft.
+			async run(client, f) {
+				const expected = `${reported}, term assigned after publish`;
+				const got = await sendAssociate(
+					client,
+					f.orgs.draft,
+					f.posts.editor
+				);
+
+				if (reported !== got) {
+					return { expected, got };
+				}
+
+				await ok(
+					client.send('POST', `/wp/v2/organization/${f.orgs.draft}`, {
+						status: 'publish',
+					})
+				);
+
+				const term = await findTerm(
+					client,
+					'organization_connect',
+					f.titles.draft
+				);
+				const held = term
+					? await readTerm(client, f.posts.editor, term.id)
+					: 'no term';
+
+				return { expected, got: `${got}, ${held} after publish` };
+			},
 		},
 		{
 			name: 'associate: editor by cookie, organization does not exist',
@@ -470,9 +586,7 @@ function privateTermChecks() {
 				}),
 			expect: { status: 200, shows: 'term assigned' },
 			read: (body, f) =>
-				body?.contact_connect?.includes(f.terms.contact)
-					? 'term assigned'
-					: `terms ${JSON.stringify(body?.contact_connect)}`,
+				describeAssigned(body, 'contact_connect', f.terms.contact),
 		}
 	);
 
@@ -507,7 +621,7 @@ function applicationPasswordChecks() {
 			request: () => get('/wp/v2/taxonomies?type=post&context=edit'),
 			expect: { status: 200, shows: 'listed for post, show_ui true' },
 			read: (body) => describeTaxonomy(body, 'contact_connect'),
-			known: APP_PASSWORD_BUG,
+			known: { got: '200, not listed', why: APP_PASSWORD_BUG },
 		},
 		{
 			name: 'application password: author, contact_connect terms',
@@ -515,7 +629,7 @@ function applicationPasswordChecks() {
 			request: () => get('/wp/v2/contact_connect?context=view'),
 			expect: { status: 200, shows: PRIVATE_TERM },
 			read: describeNames,
-			known: APP_PASSWORD_BUG,
+			known: { got: '404 rest_no_route', why: APP_PASSWORD_BUG },
 		},
 		{
 			name: 'application password: author, assigns a contact_connect term through own post',
@@ -526,10 +640,8 @@ function applicationPasswordChecks() {
 				}),
 			expect: { status: 200, shows: 'term assigned' },
 			read: (body, f) =>
-				body?.contact_connect?.includes(f.terms.contact)
-					? 'term assigned'
-					: `terms ${JSON.stringify(body?.contact_connect)}`,
-			known: APP_PASSWORD_BUG,
+				describeAssigned(body, 'contact_connect', f.terms.contact),
+			known: { got: '200, terms undefined', why: APP_PASSWORD_BUG },
 		}
 	);
 
@@ -873,26 +985,32 @@ export function statusOf(response) {
 /**
  * Builds the result of a check.
  *
+ * A check's `known` mark names the wrong answer a known bug gives, `got`, and
+ * the bug, `why`. The result keeps the bug when the check got that answer or
+ * passed. Any other wrong answer is a failure.
+ *
  * @param {object} check    The check.
  * @param {string} expected What it expected.
  * @param {string} got      What it got.
  * @returns {object} The result.
  */
 export function result(check, expected, got) {
+	const pass = expected === got;
+
 	return {
 		name: check.name,
 		expected,
 		got,
-		pass: expected === got,
-		known: check.known,
+		pass,
+		known: pass || got === check.known?.got ? check.known?.why : undefined,
 	};
 }
 
 /**
  * Formats a result as the line it prints.
  *
- * A known failure prints KNOWN and does not change the exit code. A known
- * failure that passes prints a note, because its mark is out of date.
+ * A known failure prints KNOWN and does not change the exit code. A marked
+ * check that passes prints a note, because its mark is out of date.
  *
  * @param {object} res A result.
  * @returns {string} The line.
@@ -984,6 +1102,25 @@ export function pluginErrors(entries) {
 		/wp-content\/(plugins\/shadow-terms\/|mu-plugins\/shadow-terms-demo\.php)/;
 
 	return entries.filter((entry) => php.test(entry) && file.test(entry));
+}
+
+/**
+ * Writes the note on the new debug.log entries that `pluginErrors()` leaves out.
+ *
+ * A `_doing_it_wrong()` notice the plugin causes names
+ * `wp-includes/functions.php`, not the plugin, so the note shows the first
+ * five entries. A stack trace is cut, so each takes one line.
+ *
+ * @param {string[]} entries The entries.
+ * @returns {string} The note.
+ */
+export function noteOtherEntries(entries) {
+	return [
+		`note: ${entries.length} other new entries in debug.log. Read them with npm run env:cli -- tail -n 50 wp-content/debug.log.`,
+		...entries.slice(0, 5).map((entry) => entry.split('\n')[0]),
+	]
+		.map((line) => `      ${line}`)
+		.join('\n');
 }
 
 /**
@@ -1300,6 +1437,11 @@ async function createFixtures(site, fixtures) {
 		cherry: title('Cherry'),
 		damson: title('Damson'),
 	};
+	const published = ['acme', 'globex', ...ASSOCIATE_ORGS];
+
+	for (const key of ASSOCIATE_ORGS) {
+		titles[key] = title(`Associate ${key}`);
+	}
 
 	Object.assign(fixtures, {
 		titles,
@@ -1310,22 +1452,17 @@ async function createFixtures(site, fixtures) {
 		life: {},
 	});
 
-	fixtures.orgs.acme = await createPost(
-		site,
-		fixtures,
-		'administrator',
-		'organization',
-		titles.acme,
-		'publish'
-	);
-	fixtures.orgs.globex = await createPost(
-		site,
-		fixtures,
-		'administrator',
-		'organization',
-		titles.globex,
-		'publish'
-	);
+	for (const name of published) {
+		fixtures.orgs[name] = await createPost(
+			site,
+			fixtures,
+			'administrator',
+			'organization',
+			titles[name],
+			'publish'
+		);
+	}
+
 	fixtures.orgs.draft = await createPost(
 		site,
 		fixtures,
@@ -1418,7 +1555,7 @@ async function createFixtures(site, fixtures) {
 
 	const admin = await site.client('administrator', 'cookie');
 
-	for (const name of ['acme', 'globex']) {
+	for (const name of published) {
 		const term = await findTerm(
 			admin,
 			'organization_connect',
@@ -1504,7 +1641,7 @@ async function cleanUp(site, fixtures) {
  *
  * @param {Site}   site  The site.
  * @param {number} start The log's size in bytes before the run.
- * @returns {Promise<{result: object, others: number}>} The result and the number of other new entries.
+ * @returns {Promise<{result: object, others: string[]}>} The result and the other new entries.
  */
 async function checkLog(site, start) {
 	const check = {
@@ -1519,7 +1656,7 @@ async function checkLog(site, start) {
 				'no plugin errors',
 				'debug.log could not be read over HTTP'
 			),
-			others: 0,
+			others: [],
 		};
 	}
 
@@ -1533,7 +1670,7 @@ async function checkLog(site, start) {
 
 	return {
 		result: result(check, 'no plugin errors', got),
-		others: entries.length - errors.length,
+		others: entries.filter((entry) => !errors.includes(entry)),
 	};
 }
 
@@ -1545,7 +1682,7 @@ async function checkLog(site, start) {
  * @param {object} fixtures The run's content.
  * @returns {Promise<object>} The result.
  */
-async function runCheck(site, check, fixtures) {
+export async function runCheck(site, check, fixtures) {
 	try {
 		const client = await site.client(...check.as);
 
@@ -1639,10 +1776,8 @@ async function main() {
 	const { result: logResult, others } = await checkLog(site, logStart);
 	report(logResult);
 
-	if (others > 0) {
-		console.log(
-			`      note: ${others} other new entries in debug.log. Read them with npm run env:cli -- tail -n 50 wp-content/debug.log.`
-		);
+	if (others.length) {
+		console.log(noteOtherEntries(others));
 	}
 
 	const summary = summarize(results);
@@ -1650,8 +1785,27 @@ async function main() {
 	process.exitCode = summary.exitCode;
 }
 
-// `import.meta.main` needs Node 24.2. On an older Node it is undefined, and the
-// script would check nothing and exit 0.
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+/**
+ * Says whether Node runs this file as its main script.
+ *
+ * `import.meta.main` needs Node 24.2. On an older Node it is undefined, and
+ * the script would check nothing and exit 0. `process.argv[1]` keeps a
+ * symlink in its path, such as macOS's `/tmp`, and `import.meta.url` does
+ * not, so both are resolved.
+ *
+ * @returns {boolean} Whether this file is the main script.
+ */
+function isMain() {
+	try {
+		return (
+			realpathSync(process.argv[1]) ===
+			realpathSync(fileURLToPath(import.meta.url))
+		);
+	} catch {
+		return false;
+	}
+}
+
+if (isMain()) {
 	await main();
 }

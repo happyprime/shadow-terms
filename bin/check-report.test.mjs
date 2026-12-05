@@ -130,6 +130,8 @@ describe('check configuration', () => {
 		'bin/review-round-hook.mjs',
 		'bin/review-round-status.mjs',
 		'bin/verify.mjs',
+		'composer.lock',
+		'bin/install-wp-tests.sh',
 	]) {
 		it(`lists a change to ${filename}`, () => {
 			const lines = section(
@@ -164,12 +166,30 @@ describe('check configuration', () => {
 		]);
 	});
 
+	it('says what the lock file and the PHPUnit setup decide', () => {
+		const lines = section(
+			{
+				files: [
+					modified('composer.lock'),
+					{ filename: 'bin/install-wp-tests.sh', status: 'removed' },
+				],
+				body: VERIFIED,
+			},
+			title
+		);
+
+		assert.deepEqual(lines, [
+			'`composer.lock` changed: the versions of PHPCS, PHPStan, PHPUnit and their rules',
+			'`bin/install-wp-tests.sh` deleted: whether and how pull requests run PHPUnit',
+		]);
+	});
+
 	it('leaves other files alone', () => {
 		const files = [
 			modified('README.md'),
 			modified('readme.txt'),
 			modified('includes/api.php'),
-			modified('bin/install-wp-tests.sh'),
+			modified('bin/other-script.sh'),
 			modified('.github/dependabot.yml'),
 		];
 
@@ -331,6 +351,18 @@ describe('checks turned off', () => {
 		['.dev/seed.php', '// phpcs:ignore'],
 		['tests/test-api.php', "$this->markTestSkipped( 'Later.' );"],
 		['tests/test-api.php', "$this->markTestIncomplete( 'Later.' );"],
+		['tests/test-api.php', "self::markTestSkipped( 'Later.' );"],
+		['tests/test-api.php', "static::markTestIncomplete( 'Later.' );"],
+		['tests/test-api.php', "parent::markTestSkipped( 'Later.' );"],
+		['tests/test-api.php', '* @requires PHP >= 8.0'],
+		['tests/test-api.php', '* @requires PHPUnit 10'],
+		['tests/test-api.php', '/** @requires extension mysqli */'],
+		['tests/test-api.php', '* @requires function imagecreate'],
+		['tests/test-api.php', '* @requires OS Linux'],
+		['tests/test-api.php', '* @requires setting memory_limit 2G'],
+		['includes/api.php', '// @codingStandardsIgnoreLine'],
+		['includes/api.php', '// @codingStandardsIgnoreStart'],
+		['plugin.php', '// @codingStandardsIgnoreFile'],
 		['bin/a.test.mjs', "it.skip('reads', () => {"],
 		['bin/a.test.mjs', "describe.skip('plan', () => {"],
 		['bin/a.test.mjs', "it.only('reads', () => {"],
@@ -393,7 +425,13 @@ describe('checks turned off', () => {
 	});
 
 	it('does not read prose, vendor code or its own patterns', () => {
-		const rows = ['+// phpcs:ignore', "+it.only('x')"];
+		const rows = [
+			'+// phpcs:ignore',
+			"+it.only('x')",
+			"+self::markTestSkipped( 'x' );",
+			'+ * @requires PHP 8.0',
+			'+// @codingStandardsIgnoreLine',
+		];
 		const files = [
 			modified('AGENTS.md', rows),
 			modified('vendor/a/b.php', rows),
@@ -413,12 +451,16 @@ describe('checks turned off', () => {
 			modified('includes/api.php', [
 				'+test.skip( item );',
 				"+$this->markTestSkipped( 'Not a test file.' );",
+				"+self::markTestSkipped( 'Not a test file.' );",
+				'+ * @requires PHP 8.0',
 				'+$args = { skip: true };',
 				'+// phpcs:enable',
+				'+// @codingStandardsIgnoreEnd',
 				'+$this->skipWithoutMultisite();',
 			]),
 			modified('bin/a.test.mjs', [
 				"+test('reads', { skip: false }, () => {",
+				'+ * @requires node:fs',
 			]),
 		];
 

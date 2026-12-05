@@ -26,7 +26,7 @@
  * push either.
  *
  * A hook lets the call through when it cannot read its input or its notes,
- * and tells the person: a bug in a hook must not lock anyone out.
+ * and tells the person: a bug in a hook must not block a merge.
  */
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

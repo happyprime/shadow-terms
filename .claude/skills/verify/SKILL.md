@@ -48,12 +48,12 @@ The demo post types live in `.dev/mu-plugins/shadow-terms-demo.php`.
 npm run verify
 ```
 
-It takes a few seconds. It signs in as a visitor and as each role, two
-ways: a login cookie with a REST nonce, as the block editor does, and an
-application password, as an API client does. It creates its own posts with
-titles that start with `Verify <run>`, and deletes them at the end, so you can
-run it again without reseeding. Set `VERIFY_URL` to check a site at another
-address.
+It takes a few seconds. It sends requests as a visitor, and as each role
+signed in two ways: a login cookie with a REST nonce, as the block editor
+does, and an application password, as an API client does. It creates its own
+posts with titles that start with `Verify <run>`, and deletes them at the end,
+so you can run it again without reseeding. Set `VERIFY_URL` to check a site
+at another address.
 
 It checks:
 
@@ -62,13 +62,17 @@ It checks:
   hand, and that a term can be assigned through the post's own route.
 - `POST /shadow-terms/v1/associate` as each role, with their own post and
   another user's, and with bad IDs, a draft the user cannot read, a post that
-  does not exist, and no login.
+  does not exist, and no login. After each call that should succeed, it reads
+  the post back to see the term. For a draft organization, it publishes the
+  draft first.
 - Who can read a contact's shadow terms.
 - The life of a term: publish, rename, unpublish, republish, delete.
 - That an organization keeps its own term when another has its title, when
   its slug differs from its title, and when its title is emptied.
 - That `wp-content/debug.log` gained no PHP error, warning, notice, or
-  deprecation that names a file of the plugin.
+  deprecation that names a file of the plugin. It prints the first five other
+  new entries as notes. Read them: a `_doing_it_wrong()` notice the plugin
+  causes names `wp-includes/functions.php`, not the plugin.
 
 The command exits 1 when a check fails.
 
@@ -97,9 +101,11 @@ the REST error code when there is one.
   wp-admin. Its titles start with `Verify <run>`.
 - `FAIL php: ...`: the plugin logged a PHP error during the run. The line
   shows the first one.
-- `KNOWN ...`: a known bug. It does not change the exit code. The text in
-  parentheses names it. If a KNOWN check prints `PASS` with a note, the bug is
-  fixed: remove the `known` mark in `bin/verify.mjs`.
+- `KNOWN ...`: the check got the wrong answer that its `known` mark in
+  `bin/verify.mjs` names. It does not change the exit code. The text in
+  parentheses names the bug. Any other wrong answer from that check is a
+  `FAIL`. If a marked check prints `PASS` with a note, the bug is fixed:
+  remove the mark.
 
 The `KNOWN` lines come from one bug. Core accepts an application
 password only after `REST_REQUEST` is defined, and that happens after `init`.

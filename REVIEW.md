@@ -4,9 +4,6 @@ What to check in a change, by what the change touches. Each row is here
 because a bug of that kind reached `trunk`, and the last column names those
 bugs.
 
-`AGENTS.md` says how to work in this repository. This file says what to look
-for in a diff.
-
 ## How to use it
 
 - **Before you open a pull request**, find each row your diff triggers and do
@@ -27,7 +24,7 @@ for in a diff.
 | Who can read shadow terms: the arguments in `Taxonomy\register_taxonomy()`, `Terms_Controller`, or `shadow_terms_register_taxonomy_args` | A shadow term's name is a post's title. For a public post type, and for one that is neither publicly queryable nor in REST, request `/wp/v2/{post_type}_connect`, one term, and a connected post with `?_embed`. Do it as a visitor, a subscriber and an author, then with a login cookie and no `X-WP-Nonce`. WordPress counts that last request as logged in at `init`, where the taxonomy registers, and as a visitor when the route runs. `rest_do_request()` cannot send it, so run `npm run verify`. A PHPUnit test of this must register the taxonomy again as its user, as `AGENTS.md` says. | #79 |
 | Post meta the plugin stores and reads back: `{taxonomy}_associated_posts`, `get_stored_associations()`, `protect_stored_associations()` | Anyone who can edit the post may have written the value. Store `0`, an ID that does not exist, a string, a trashed post and a post of a type not connected to the taxonomy, then publish: only existing posts of a connected type get the term. `get_post( 0 )` returns the global post. Check the key cannot be edited in the Custom Fields panel. | #88 |
 | Keeping a post and its term in step: `Sync\sync_shadow_taxonomies()`, `Sync\create_term()`, `Sync\find_term_id()`, `Sync\delete_term()`, `API\get_term_id()`, `API\get_post_id()` | Stored IDs link a post and its term, and a link counts only when both IDs agree. `tests/test-term-link.php` takes posts with one title, a slug unlike the title, and an empty title through each status and a delete. No test sees a new path that makes a term: only `Sync\create_term()` may call `wp_insert_term()` for a shadow taxonomy, because it stores the link. A term from before 1.3.0 has no link, and its post's title finds it only while no other post owns it. A change to the lookup keeps that limit. | #74, #77, #78 |
-| A check or what it runs on: `.github/workflows/`, `phpcs.xml.dist`, `phpstan.neon.dist`, `phpunit.xml.dist`, `tests/bootstrap.php`, `.wp-env*.json`, `scripts` in `package.json` or `composer.json`, `.claude/settings.json`, a deleted test, a new ignore comment | Does it drop a check, narrow what one covers, or make one easier to pass? List the PHP versions, WordPress versions and suites PHPUnit ran on before and after. A synced workflow runs what `happyprime/workflows` says, so read that too. Each line of the check report needs a reason a reviewer accepts. "It was failing" is not one. | #80 |
+| A check or what it runs on: `.github/workflows/`, `phpcs.xml.dist`, `phpstan.neon.dist`, `phpunit.xml.dist`, `.npmpackagejsonlintrc.json`, `composer.lock`, `tests/bootstrap.php`, `bin/install-wp-tests.sh`, `.wp-env*.json`, `.dev/`, `bin/verify.mjs`, `scripts` in `package.json` or `composer.json`, `.claude/settings.json`, this file, a deleted or skipped test, a new ignore comment | Does it drop a check, narrow what one covers, or make one easier to pass? List the PHP versions, WordPress versions and suites PHPUnit ran on before and after. A synced workflow runs what `happyprime/workflows` says, so read that too. Each line of the check report needs a reason a reviewer accepts. "It was failing" is not one. | #80 |
 
 ## Each review round goes on the pull request
 
@@ -37,9 +34,12 @@ and are gone with the checkout.
 
 Start the comment with a heading like `## Review round 1`. The pull request's
 `review-round` status fails until the owner, a member or a collaborator posts
-one. A hook in `.claude/settings.json` also refuses a Claude Code merge from a
-checkout that has not posted one, and `bin/review-round.mjs` says what it
-cannot see.
+one.
+
+A hook in `.claude/settings.json` refuses a merge made with Claude Code's
+GitHub tools from a checkout that has not posted a round with them. It sees
+only those tools: a round posted with `gh pr comment` is not recorded, and
+`gh pr merge` is not guarded. The status sees every comment.
 
 ## When a bug escapes
 
@@ -55,7 +55,7 @@ Then act on the answer in the pull request that fixes the bug:
 - `review`: add a row here, or sharpen the row that should have fired. Name
   the issue in its last column.
 - `phpunit` or `verify`: add the test or the `verify` case, and no row. A
-  check that runs beats a rule someone must remember.
+  test runs on every pull request. A row runs only when someone remembers it.
 - `nothing we have`: say in the issue what kind of check would have caught
   it. When several issues name the same missing check, build it.
 
