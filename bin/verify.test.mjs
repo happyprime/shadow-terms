@@ -19,6 +19,7 @@ import {
 	otherRole,
 	pluginErrors,
 	result,
+	runCheck,
 	slugify,
 	summarize,
 	who,
@@ -342,5 +343,101 @@ test("buildChecks() marks each known check with the answer it prints for the sit
 		);
 
 		assert.match(formatResult(res), /^KNOWN /, check.name);
+	}
+});
+
+/**
+ * Stands in for the site. The associate route answers success and lists the
+ * post, and every post holds the given organization_connect terms.
+ *
+ * @param {number[]} held The term IDs each post holds.
+ * @returns {object} A site whose client answers each request.
+ */
+const fakeSite = (held) => {
+	const answer = (body) => ({ status: 200, code: '', body, text: '{}' });
+	const client = {
+		async send(method, path, body) {
+			if ('/shadow-terms/v1/associate' === path) {
+				return answer({
+					success: true,
+					message: '',
+					posts: [body.associatedPostId],
+				});
+			}
+
+			if (path.startsWith('/wp/v2/posts/')) {
+				return answer({ organization_connect: held });
+			}
+
+			const search = path.match(
+				/^\/wp\/v2\/organization_connect\?search=([^&]+)/
+			);
+
+			if (search) {
+				return answer([
+					{ id: 99, name: decodeURIComponent(search[1]) },
+				]);
+			}
+
+			return answer({});
+		},
+	};
+
+	return { client: async () => client };
+};
+
+test('an associate check that expects success fails unless the post holds the term', async () => {
+	const fixtures = {
+		titles: { draft: 'Verify t Draft' },
+		orgs: {
+			acme: 1,
+			draft: 2,
+			'cookie own': 3,
+			'cookie other': 4,
+			'app own': 5,
+			'app other': 6,
+		},
+		posts: { contributor: 11, author: 12, editor: 13, administrator: 14 },
+		terms: {
+			acme: 21,
+			'cookie own': 23,
+			'cookie other': 24,
+			'app own': 25,
+			'app other': 26,
+		},
+	};
+	const succeeds = [
+		...['cookie', 'app'].flatMap((auth) =>
+			[
+				['contributor', 'own post'],
+				['author', 'own post'],
+				['editor', 'own post'],
+				['editor', "another user's post"],
+				['administrator', 'own post'],
+				['administrator', "another user's post"],
+			].map(([role, post]) => `associate: ${who(role, auth)}, ${post}`)
+		),
+		"associate: editor by cookie, organization is another user's draft",
+	];
+	const checks = buildChecks().filter((check) =>
+		succeeds.includes(check.name)
+	);
+
+	assert.equal(checks.length, succeeds.length);
+
+	for (const check of checks) {
+		const missing = await runCheck(fakeSite([]), check, fixtures);
+		const held = await runCheck(
+			fakeSite([...Object.values(fixtures.terms), 99]),
+			check,
+			fixtures
+		);
+
+		assert.equal(
+			missing.pass,
+			false,
+			`${check.name} passes without the term`
+		);
+		assert.equal(held.pass, true, `${check.name}: got ${held.got}`);
 	}
 });

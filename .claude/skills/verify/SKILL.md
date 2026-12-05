@@ -62,7 +62,9 @@ It checks:
   hand, and that a term can be assigned through the post's own route.
 - `POST /shadow-terms/v1/associate` as each role, with their own post and
   another user's, and with bad IDs, a draft the user cannot read, a post that
-  does not exist, and no login.
+  does not exist, and no login. After each call that should succeed, it reads
+  the post back to see the term. For a draft organization, it publishes the
+  draft first.
 - Who can read a contact's shadow terms.
 - The life of a term: publish, rename, unpublish, republish, delete.
 - That `wp-content/debug.log` gained no PHP error, warning, notice, or
