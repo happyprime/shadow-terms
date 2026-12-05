@@ -38,6 +38,7 @@ const CONFIG_FILES = [
 	[/^\.wp-env[^/]*\.json$/, 'the sites the tests run on'],
 	[/^\.dev\//, 'what the dev site loads, where `verify` runs'],
 	[/^\.claude\/settings\.json$/, "Claude Code's hooks"],
+	[/^\.npmpackagejsonlintrc\.json$/, "the `package.json` linter's rules"],
 	[/^REVIEW\.md$/, 'the review checklist'],
 	[
 		/^bin\/(?:check-report|report-checks|check-before-stop|stop-check|review-round(?:-hook|-status)?)\.mjs$/,

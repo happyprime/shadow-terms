@@ -120,6 +120,7 @@ describe('check configuration', () => {
 		'.dev/seed.php',
 		'.dev/mu-plugins/shadow-terms-demo.php',
 		'.claude/settings.json',
+		'.npmpackagejsonlintrc.json',
 		'REVIEW.md',
 		'bin/check-report.mjs',
 		'bin/report-checks.mjs',
