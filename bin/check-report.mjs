@@ -36,6 +36,14 @@ const CONFIG_FILES = [
 	[/^phpunit\.xml/, 'which PHPUnit tests run'],
 	[/^tests\/bootstrap\.php$/, 'what the PHPUnit tests load'],
 	[/^\.wp-env[^/]*\.json$/, 'the sites the tests run on'],
+	[
+		/^bin\/install-wp-tests\.sh$/,
+		'whether and how pull requests run PHPUnit',
+	],
+	[
+		/^composer\.lock$/,
+		'the versions of PHPCS, PHPStan, PHPUnit and their rules',
+	],
 	[/^\.dev\//, 'what the dev site loads, where `verify` runs'],
 	[/^\.claude\/settings\.json$/, "Claude Code's hooks"],
 	[/^\.npmpackagejsonlintrc\.json$/, "the `package.json` linter's rules"],
@@ -47,19 +55,23 @@ const CONFIG_FILES = [
 	[/^bin\/verify\.mjs$/, 'what `verify` checks'],
 ];
 
-// Comments that turn a check off for a line, a block or a file.
+// Comments that turn a check off for a line, a block or a file. PHPCS 3
+// still reads the `@codingStandardsIgnore` forms.
 const IGNORE_COMMENTS = [
 	/\bphpcs:(?:ignore|disable|ignoreFile)\b/,
+	/@codingStandardsIgnore(?:Line|Start|File)\b/,
 	/@phpstan-ignore\b/,
 ];
 
-// Calls and options that keep a test from running, or keep every other test
-// from running.
+// Calls, options and annotations that keep a test from running, or keep
+// every other test from running. PHPUnit skips a test whose `@requires`
+// is not met.
 const SKIPPED_TESTS = [
 	/\b(?:test|it|describe)(?:\.\w+)*\.(?:skip|todo|only)\b/,
 	/\bt\.(?:skip|todo)\s*\(/,
 	/[{,]\s*(?:skip|todo|only)\s*:(?!\s*false\b)/,
-	/->markTest(?:Skipped|Incomplete)\s*\(/,
+	/(?:->|::)markTest(?:Skipped|Incomplete)\s*\(/,
+	/@requires\s+(?:PHP|PHPUnit|OS|OSFAMILY|function|extension|setting)\b/,
 ];
 
 // Workflow lines that let a failing step pass.
