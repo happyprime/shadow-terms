@@ -148,7 +148,7 @@ function get_connected_post_types( string $post_type ): array {
 			'add_post_type_support()',
 			sprintf(
 				/* translators: 1: Post type name. 2: Feature name. */
-				esc_html__( 'The %1$s post type supports %2$s with no post types to connect, so no editor shows its terms. Pass an array of post types after %2$s.', 'shadow-terms' ),
+				esc_html__( 'The %1$s post type supports %2$s with no post types to connect, so no editor shows its terms. Name the post types to connect after %2$s.', 'shadow-terms' ),
 				'<code>' . esc_html( $post_type ) . '</code>',
 				'<code>shadow-terms</code>'
 			),

@@ -303,7 +303,6 @@ function sync_shadow_taxonomies( int $post_id, \WP_Post $post_after, bool $updat
 	// The title after it finds a term kept while the title was empty.
 	$term_id = find_term_id( $post_id, $taxonomy, null === $post_before ? array( $post_after ) : array( $post_before, $post_after ) );
 
-	// If a published post has no term, create one and restore its stored associations.
 	if ( 0 === $term_id ) {
 		$existing_associations = get_stored_associations( $post_id, $taxonomy );
 
