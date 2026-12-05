@@ -11,6 +11,7 @@
  * Start the site with `npm run env:start`. The users and passwords come from
  * `.dev/seed.php`. Set VERIFY_URL to check a site on another address.
  */
+import { fileURLToPath } from 'node:url';
 
 const BASE_URL = (process.env.VERIFY_URL || 'http://localhost:8940').replace(
 	/\/$/,
@@ -1426,6 +1427,8 @@ async function main() {
 	process.exitCode = summary.exitCode;
 }
 
-if (import.meta.main) {
+// `import.meta.main` needs Node 24.2. On an older Node it is undefined, and the
+// script would check nothing and exit 0.
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
 	await main();
 }
