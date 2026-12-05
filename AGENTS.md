@@ -25,7 +25,7 @@ ships those, `readme.txt` and `LICENSE`.
 | `node` | `npm test` | Yes |
 | `phpunit` | `npm run test:php`, in Docker | Yes: PHP 8.4, WordPress latest and trunk, single site |
 | `phpunit:multisite` | `npm run test:php:multisite`, in Docker | No |
-| `phpunit:floor` | `npm run test:php:floor`, in Docker | No |
+| `phpunit:floor` | `npm run test:php:floor`, in Docker | No. `php-floor.yml` runs it every night on `trunk` |
 | `verify` | `npm run verify`, with the dev site running | No |
 | Plugin Check | No | Yes |
 | The Stop hook | Yes, in Claude Code | No |
@@ -79,11 +79,14 @@ edit them in this repository.
 * `npm run test:php:multisite` runs the suite on the same site with
   `WP_MULTISITE=1`. Run it after a change to a capability check: on a
   network, a super admin passes every check.
-* The floor is PHP 7.4 and WordPress 5.9: `Requires PHP` in `plugin.php` and
-  `readme.txt`, `Requires at least` in `readme.txt`. `npm run env:floor:start`,
+* The floor is PHP 7.4 and WordPress 5.9: `Requires PHP` and
+  `Requires at least` in `plugin.php` and `readme.txt`. `bin/floor.test.mjs`
+  fails when those and `.wp-env.floor.json` disagree. `npm run env:floor:start`,
   then `npm run test:php:floor`, runs PHPUnit there on `.wp-env.floor.json`.
-  Pull requests do not run it (#80). Run it before a release, and after a
-  change that calls a WordPress function or argument newer than 5.9.
+  Pull requests do not run it. `.github/workflows/php-floor.yml` runs it
+  every night on `trunk`, and reads the floor from `plugin.php`. Run it
+  yourself before a release, and after a change that calls a WordPress
+  function or argument newer than 5.9.
 * Test code must run on PHP 7.4 too. PHPCS checks its syntax against 7.4.
   Only the floor run executes it.
 * A new or rewritten assertion must be shown to fail. Break the behavior it
