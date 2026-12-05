@@ -56,13 +56,10 @@ function get_term_id( int $post_id ): int {
 		return 0;
 	}
 
-	$term = get_term_by( 'name', $post->post_title, $taxonomy );
+	// A post that is not published has no term, so a term with its title belongs to another post.
+	$title = 'publish' === $post->post_status ? $post->post_title : '';
 
-	if ( ! $term ) {
-		return 0;
-	}
-
-	return (int) $term->term_id;
+	return \ShadowTerms\Sync\find_term_id( $post->ID, $taxonomy, $title );
 }
 
 /**
@@ -88,6 +85,14 @@ function get_post_id( int $term_id ): int {
 		return 0;
 	}
 
+	$owner_id = absint( get_term_meta( $term->term_id, '_shadow_terms_post_id', true ) );
+
+	// get_post( 0 ) returns the global post.
+	if ( $owner_id && get_post( $owner_id ) ) {
+		return $owner_id;
+	}
+
+	// A term created before 1.3.0 has no stored post.
 	$query = new \WP_Query(
 		[
 			'post_type'              => $post_type,
