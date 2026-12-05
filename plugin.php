@@ -9,6 +9,7 @@
  * License:      GPLv2 or later
  * License URI:  https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
  * Text Domain:  shadow-terms
+ * Requires at least: 5.9
  * Requires PHP: 7.4
  *
  * This program is free software; you can redistribute it and/or modify
@@ -34,3 +35,7 @@ require_once __DIR__ . '/includes/api.php';
 require_once __DIR__ . '/includes/sync.php';
 require_once __DIR__ . '/includes/class-terms-controller.php';
 require_once __DIR__ . '/includes/taxonomy.php';
+
+if ( defined( 'WP_CLI' ) && WP_CLI ) {
+	require_once __DIR__ . '/includes/class-cli-command.php';
+}

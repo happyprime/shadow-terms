@@ -8,6 +8,7 @@
 namespace ShadowTerms\Taxonomy;
 
 use ShadowTerms\API;
+use ShadowTerms\Sync;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -167,32 +168,30 @@ function can_associate_posts( ?\WP_REST_Request $request = null ): bool {
  * @since 1.0.0
  *
  * @param \WP_REST_Request<array<string, mixed>> $request The request to associate posts.
- * @return \WP_REST_Response The response data.
+ * @return \WP_REST_Response|\WP_Error The response data, or an error with an HTTP status.
  */
-function handle_rest_associate( \WP_REST_Request $request ): \WP_REST_Response {
+function handle_rest_associate( \WP_REST_Request $request ) {
 	$post_id            = absint( $request->get_param( 'postId' ) );
 	$associated_post_id = absint( $request->get_param( 'associatedPostId' ) );
 	$taxonomy_slug      = API\get_taxonomy_slug( $post_id );
 	$post               = get_post( $post_id );
 	$associated_post    = get_post( $associated_post_id );
 
+	// can_associate_posts() refuses a post that does not exist, so
+	// `! $post` and `! $associated_post` only narrow the types.
 	if ( ! $taxonomy_slug || ! $post ) {
-		return rest_ensure_response(
-			[
-				'success' => false,
-				'message' => __( 'This post type is not associated with a shadow taxonomy.', 'shadow-terms' ),
-				'posts'   => [],
-			]
+		return new \WP_Error(
+			'shadow_terms_no_taxonomy',
+			__( 'This post type is not associated with a shadow taxonomy.', 'shadow-terms' ),
+			[ 'status' => 400 ]
 		);
 	}
 
 	if ( ! $associated_post || ! is_object_in_taxonomy( $associated_post->post_type, $taxonomy_slug ) ) {
-		return rest_ensure_response(
-			[
-				'success' => false,
-				'message' => __( 'The associated post type does not support this shadow taxonomy.', 'shadow-terms' ),
-				'posts'   => [],
-			]
+		return new \WP_Error(
+			'shadow_terms_not_connected',
+			__( 'The associated post type does not support this shadow taxonomy.', 'shadow-terms' ),
+			[ 'status' => 400 ]
 		);
 	}
 
@@ -223,30 +222,39 @@ function handle_rest_associate( \WP_REST_Request $request ): \WP_REST_Response {
 
 	// Recreate a missing term, as the sync does the next time the post is saved.
 	if ( 0 === $term_id ) {
-		$new_term = wp_insert_term( $post->post_title, $taxonomy_slug );
+		$new_term = Sync\create_term( $post, $taxonomy_slug );
 
 		if ( ! is_wp_error( $new_term ) ) {
-			$term_id = (int) $new_term['term_id'];
+			$term_id = $new_term;
 		}
 	}
 
+	// wp_insert_term() refuses an empty name, so a published post with no title has no term.
 	if ( 0 === $term_id ) {
-		return rest_ensure_response(
-			[
-				'success' => false,
-				'message' => __( 'A shadow term for this post could not be resolved.', 'shadow-terms' ),
-				'posts'   => [],
-			]
+		return new \WP_Error(
+			'shadow_terms_no_term',
+			__( 'A shadow term for this post could not be resolved.', 'shadow-terms' ),
+			[ 'status' => 409 ]
 		);
 	}
 
 	// Append so the associated post keeps its other terms in this taxonomy.
-	wp_set_object_terms( $associated_post_id, $term_id, $taxonomy_slug, true );
+	$assigned = wp_set_object_terms( $associated_post_id, $term_id, $taxonomy_slug, true );
+
+	// Core skips a term ID that no longer exists and returns an empty list.
+	if ( is_wp_error( $assigned ) || array() === $assigned ) {
+		return new \WP_Error(
+			'shadow_terms_not_assigned',
+			__( 'The shadow term could not be assigned to the associated post.', 'shadow-terms' ),
+			[ 'status' => 500 ]
+		);
+	}
 
 	$associated_posts = new \WP_Query(
 		[
 			'fields'                 => 'ids',
 			'post_type'              => $associated_post->post_type,
+			'posts_per_page'         => -1,
 			'no_found_rows'          => true,
 			'update_post_meta_cache' => false,
 			'update_term_meta_cache' => false,

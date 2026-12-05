@@ -36,13 +36,15 @@ Support can be added to a custom post type with code like:
 
 With the example above, whenever an `organization` is created, a term with the same name will be created under the `organization_connect` taxonomy. When a person or press release is edited, that term will be available for assignment through standard WordPress taxonomy interfaces.
 
+The post types can also be separate arguments: `add_post_type_support( 'organization', 'shadow-terms', 'person', 'press-release' )`.
+
 Code can then be written to query and display all people or press releases related to an organization.
 
 ## Frequently Asked Questions
 
 ### Why don't existing posts have shadow terms?
 
-A term is created when a post of a supported type is published, or saved while published. Posts published before support was added get their term the next time they are saved. To create terms for many posts at once, select them on the post list screen, choose **Edit** from **Bulk actions**, and click **Update** without changing anything.
+A term is created when a post of a supported type is published, or saved while published. Posts published before support was added get their term the next time they are saved. To create terms for all of them at once, run `wp shadow-terms sync <post-type>`. Without WP-CLI, select the posts on the post list screen, choose **Edit** from **Bulk actions**, and click **Update** without changing anything. After updating from a version before 1.3.0, run `wp shadow-terms sync <post-type>` for each post type: it links each existing term to its post by ID, so the term no longer depends on the post's title.
 
 Draft, pending, and private posts have no term.
 

@@ -1,0 +1,71 @@
+# Run PHPUnit every night on the oldest PHP and WordPress the plugin supports.
+#
+# Pull requests run PHPUnit on PHP 8.4 only. PHPCompatibility and PHPStan check
+# the code against PHP 7.4, which covers syntax and known functions, not
+# behavior. The versions come from the plugin header, so the run follows the
+# floor when it moves. `npm run test:php:floor` runs the same tests locally.
+#
+# Only PHPUnit runs. PHPCS and PHPStan do not depend on the PHP that runs them,
+# and pull requests already run both.
+#
+# GitHub emails a failed scheduled run to the user who last changed the cron
+# line. A scheduled workflow only runs on the default branch, and GitHub
+# disables the schedule after 60 days without repository activity.
+name: PHPUnit on the floor
+
+on:
+  schedule:
+    - cron: '23 8 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# The shared workflow asks for `pull-requests: write` to comment on a pull
+# request, and a caller must grant at least what it asks for. It comments only
+# on pull request runs, so this one never uses the scope.
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  floor:
+    name: Read the floor
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      php: ${{ steps.floor.outputs.php }}
+      wp: ${{ steps.floor.outputs.wp }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: plugin.php
+          sparse-checkout-cone-mode: false
+
+      - name: Read the plugin header
+        id: floor
+        run: |
+          php="$(sed -n 's/^ \* Requires PHP: *//p' plugin.php | tr -d ' \r')"
+          wp="$(sed -n 's/^ \* Requires at least: *//p' plugin.php | tr -d ' \r')"
+          for version in "$php" "$wp"; do
+            if [[ ! "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+              echo "::error::The plugin header has no usable version: '$version'."
+              exit 1
+            fi
+          done
+          echo "PHP $php, WordPress $wp"
+          {
+            echo "php=$php"
+            echo "wp=$wp"
+          } >> "$GITHUB_OUTPUT"
+
+  phpunit:
+    name: PHPUnit
+    needs: floor
+    uses: happyprime/workflows/.github/workflows/php-checks.yml@trunk
+    with:
+      php-version: ${{ needs.floor.outputs.php }}
+      wp-versions: ${{ needs.floor.outputs.wp }}
+      skip: composer-validate phpcs phpstan

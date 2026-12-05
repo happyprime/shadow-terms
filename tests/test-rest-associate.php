@@ -2,13 +2,13 @@
 /**
  * Class TestRestAssociate
  *
- * Tests request validation and permissions for the associate endpoint.
+ * Tests request validation, permissions, and responses for the associate endpoint.
  *
  * @package shadow-terms
  */
 
 /**
- * Test request validation and permissions for the associate endpoint.
+ * Test request validation, permissions, and responses for the associate endpoint.
  */
 class TestRestAssociate extends WP_UnitTestCase {
 
@@ -32,13 +32,28 @@ class TestRestAssociate extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Removes the REST server created for each test.
+	 * Removes the REST server created for each test, and registers the example taxonomy again.
 	 */
 	public function tear_down(): void {
 		global $wp_rest_server;
 		$wp_rest_server = null;
 
+		\ShadowTerms\Taxonomy\register_taxonomy( 'example' );
+
 		parent::tear_down();
+	}
+
+	/**
+	 * Provides what goes wrong between finding a post's term and assigning it.
+	 *
+	 * @return array<string, array{string}> The cases.
+	 */
+	public function data_assignment_failure(): array {
+		return array(
+			// wp_set_object_terms() skips a term ID that does not exist and returns an empty list.
+			'the term is deleted'          => array( 'delete' ),
+			'the taxonomy is unregistered' => array( 'unregister' ),
+		);
 	}
 
 	/**
@@ -113,6 +128,18 @@ class TestRestAssociate extends WP_UnitTestCase {
 		}
 
 		return array_map( 'strval', $terms );
+	}
+
+	/**
+	 * Returns the error code of a response.
+	 *
+	 * @param WP_REST_Response $response The response.
+	 * @return string The error code. Empty if the response is not an error.
+	 */
+	private function error_code( WP_REST_Response $response ): string {
+		$error = $response->as_error();
+
+		return $error ? (string) $error->get_error_code() : '';
 	}
 
 	/**
@@ -273,6 +300,160 @@ class TestRestAssociate extends WP_UnitTestCase {
 	}
 
 	/**
+	 * The response lists every associated post, past the site's posts_per_page.
+	 *
+	 * @dataProvider data_shadow_post_status
+	 *
+	 * @param string $status The shadow post's status.
+	 */
+	public function test_response_lists_every_associated_post( string $status ): void {
+		$acme_id        = $this->create_post( 'example', 'Acme', 0, $status );
+		$posts_per_page = (int) get_option( 'posts_per_page' );
+		$article_ids    = array();
+
+		wp_set_current_user( $this->create_user( 'editor' ) );
+
+		for ( $i = 1; $i <= $posts_per_page; $i++ ) {
+			$article_id    = $this->create_post( 'post', "Article {$i}" );
+			$article_ids[] = $article_id;
+
+			$this->associate(
+				array(
+					'postId'           => $acme_id,
+					'associatedPostId' => $article_id,
+				)
+			);
+		}
+
+		$last_id       = $this->create_post( 'post', 'Last article' );
+		$article_ids[] = $last_id;
+
+		$response = $this->associate(
+			array(
+				'postId'           => $acme_id,
+				'associatedPostId' => $last_id,
+			)
+		);
+
+		$data = (array) $response->get_data();
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertTrue( $data['success'] );
+		$this->assertSame( '', $data['message'] );
+		$this->assertEqualsCanonicalizing( $article_ids, $data['posts'] );
+	}
+
+	/**
+	 * Returns the statuses of a shadow post that the route handles in different ways.
+	 *
+	 * @return array<string, array{string}> The statuses.
+	 */
+	public function data_shadow_post_status(): array {
+		return array(
+			'published' => array( 'publish' ),
+			'draft'     => array( 'draft' ),
+		);
+	}
+
+	/**
+	 * A post whose type has no shadow taxonomy has no term to give.
+	 */
+	public function test_post_type_without_shadow_taxonomy_is_rejected(): void {
+		$unexample_id = $this->create_post( 'unexample', 'Initech' );
+		$article_id   = $this->create_post( 'post', 'Article' );
+
+		wp_set_current_user( $this->create_user( 'editor' ) );
+
+		$response = $this->associate(
+			array(
+				'postId'           => $unexample_id,
+				'associatedPostId' => $article_id,
+			)
+		);
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'shadow_terms_no_taxonomy', $this->error_code( $response ) );
+	}
+
+	/**
+	 * A published post whose title cannot name a term has no term to give.
+	 */
+	public function test_published_post_without_a_term_is_rejected(): void {
+		// Core refuses a post with no title, content, or excerpt.
+		$untitled_id = $this->factory()->post->create(
+			array(
+				'post_type'    => 'example',
+				'post_title'   => '',
+				'post_content' => 'Content that lets the title be empty.',
+				'post_status'  => 'publish',
+			)
+		);
+
+		if ( is_wp_error( $untitled_id ) ) {
+			$this->fail( 'Failed to create the untitled post.' );
+		}
+
+		$article_id = $this->create_post( 'post', 'Article' );
+
+		$this->assertSame( 0, \ShadowTerms\API\get_term_id( $untitled_id ) );
+
+		wp_set_current_user( $this->create_user( 'editor' ) );
+
+		$response = $this->associate(
+			array(
+				'postId'           => $untitled_id,
+				'associatedPostId' => $article_id,
+			)
+		);
+
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertSame( 'shadow_terms_no_term', $this->error_code( $response ) );
+	}
+
+	/**
+	 * A term that cannot be assigned gives an error, not success.
+	 *
+	 * The failure happens in the `get_example_connect` filter, which core applies when the route reads the term it found.
+	 *
+	 * @dataProvider data_assignment_failure
+	 *
+	 * @param string $failure `delete` to delete the term, or `unregister` to unregister its taxonomy.
+	 */
+	public function test_term_that_cannot_be_assigned_is_an_error( string $failure ): void {
+		$acme_id    = $this->create_post( 'example', 'Acme' );
+		$article_id = $this->create_post( 'post', 'Article' );
+
+		wp_set_current_user( $this->create_user( 'editor' ) );
+
+		$fail = static function ( $term ) use ( $failure, &$fail ) {
+			remove_filter( 'get_example_connect', $fail );
+
+			if ( 'delete' === $failure ) {
+				wp_delete_term( $term->term_id, 'example_connect' );
+			} else {
+				unregister_taxonomy( 'example_connect' );
+			}
+
+			return $term;
+		};
+
+		add_filter( 'get_example_connect', $fail );
+
+		$response = $this->associate(
+			array(
+				'postId'           => $acme_id,
+				'associatedPostId' => $article_id,
+			)
+		);
+
+		\ShadowTerms\Taxonomy\register_taxonomy( 'example' );
+
+		$this->assertSame( 500, $response->get_status() );
+		$this->assertSame( 'shadow_terms_not_assigned', $this->error_code( $response ) );
+		$this->assertSame( array(), $this->term_slugs( $article_id ) );
+	}
+
+	/**
 	 * A post type that is not connected to the shadow taxonomy is not given a term.
 	 */
 	public function test_unconnected_post_type_is_not_associated(): void {
@@ -288,9 +469,8 @@ class TestRestAssociate extends WP_UnitTestCase {
 			)
 		);
 
-		$data = (array) $response->get_data();
-
-		$this->assertFalse( $data['success'] );
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'shadow_terms_not_connected', $this->error_code( $response ) );
 		$this->assertSame( array(), $this->term_slugs( $page_id ) );
 	}
 }

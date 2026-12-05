@@ -1,9 +1,9 @@
 <?php
 /**
- * Seeds demo content for local Shadow Terms testing.
+ * Seeds demo content and users for local Shadow Terms testing.
  *
  * Run with `npm run env:seed`. Safe to run more than once: posts are matched
- * by title and only created when missing.
+ * by title, users by login, and each is only created when missing.
  *
  * @package shadow-terms
  */
@@ -84,7 +84,70 @@ function shadow_terms_seed_associate( int $post_id, array $organization_ids ): v
 	}
 }
 
+/**
+ * Creates a user with a role, unless one with the login exists.
+ *
+ * @param string $login The login, which is also the role.
+ */
+function shadow_terms_seed_user( string $login ): void {
+	if ( get_user_by( 'login', $login ) ) {
+		return;
+	}
+
+	$user_id = wp_insert_user(
+		array(
+			'user_login' => $login,
+			'user_pass'  => 'password',
+			'user_email' => "{$login}@example.org",
+			'role'       => $login,
+		)
+	);
+
+	if ( is_wp_error( $user_id ) ) {
+		WP_CLI::warning( "Creating the {$login} user failed." );
+	}
+}
+
+/**
+ * Gives a user the application password that `npm run verify` signs in with.
+ *
+ * Core generates application passwords at random. The filter makes this one
+ * known. It is for this local site only.
+ *
+ * @param int $user_id The user ID.
+ */
+function shadow_terms_seed_application_password( int $user_id ): void {
+	if ( WP_Application_Passwords::application_name_exists_for_user( $user_id, 'verify' ) ) {
+		return;
+	}
+
+	$known = static function (): string {
+		return 'LocalOnlyVerifyPassword';
+	};
+
+	add_filter( 'random_password', $known );
+	$created = WP_Application_Passwords::create_new_application_password( $user_id, array( 'name' => 'verify' ) );
+	remove_filter( 'random_password', $known );
+
+	if ( is_wp_error( $created ) ) {
+		WP_CLI::warning( "Creating an application password for user {$user_id} failed." );
+	}
+}
+
 wp_set_current_user( 1 );
+
+// Log in as each with the password `password`. The admin user comes from wp-env.
+foreach ( array( 'subscriber', 'contributor', 'author', 'editor' ) as $shadow_terms_role ) {
+	shadow_terms_seed_user( $shadow_terms_role );
+}
+
+foreach ( array( 'admin', 'subscriber', 'contributor', 'author', 'editor' ) as $shadow_terms_login ) {
+	$shadow_terms_user = get_user_by( 'login', $shadow_terms_login );
+
+	if ( $shadow_terms_user ) {
+		shadow_terms_seed_application_password( $shadow_terms_user->ID );
+	}
+}
 
 switch_theme( 'twentytwentyfive' );
 update_option( 'permalink_structure', '/%postname%/' );
@@ -103,6 +166,9 @@ $shadow_terms_people = array(
 	'alan'  => shadow_terms_seed_post( 'person', 'Alan Turing', shadow_terms_seed_paragraph( 'Not associated with any organization.' ) ),
 );
 
+// Contacts are not public. Their shadow terms are in the REST API only for users who can assign them.
+shadow_terms_seed_post( 'contact', 'Jane Doe', '' );
+
 $shadow_terms_posts = array(
 	'office'      => shadow_terms_seed_post( 'post', 'Acme opens a new office', shadow_terms_seed_paragraph( 'Associated with Acme Corporation.' ) ),
 	'partnership' => shadow_terms_seed_post( 'post', 'Globex and Initech announce a partnership', shadow_terms_seed_paragraph( 'Associated with Globex and Initech.' ) ),
@@ -115,4 +181,4 @@ shadow_terms_seed_associate( $shadow_terms_posts['office'], array( $shadow_terms
 shadow_terms_seed_associate( $shadow_terms_posts['partnership'], array( $shadow_terms_orgs['globex'], $shadow_terms_orgs['initech'] ) );
 shadow_terms_seed_associate( $shadow_terms_posts['roundup'], array( $shadow_terms_orgs['acme'], $shadow_terms_orgs['globex'], $shadow_terms_orgs['umbrella'] ) );
 
-WP_CLI::success( 'Seeded organizations, people, and posts. Visit ' . get_permalink( $shadow_terms_orgs['acme'] ) );
+WP_CLI::success( 'Seeded users, organizations, people, contacts, and posts. Visit ' . get_permalink( $shadow_terms_orgs['acme'] ) );

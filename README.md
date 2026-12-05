@@ -31,13 +31,15 @@ add_post_type_support(
 
 With the example above, whenever an `organization` is created, a term with the same name will be created under the `organization_connect` taxonomy. When a person or press release is edited, that term will be available for assignment through standard WordPress taxonomy interfaces.
 
+The post types can also be separate arguments: `add_post_type_support( 'organization', 'shadow-terms', 'person', 'press-release' )`.
+
 Code can then be written to query and display all people or press releases related to an organization.
 
 ## Frequently Asked Questions
 
 ### Why don't existing posts have shadow terms?
 
-A term is created when a post of a supported type is published, or saved while published. Posts published before support was added get their term the next time they are saved. To create terms for many posts at once, select them on the post list screen, choose **Edit** from **Bulk actions**, and click **Update** without changing anything.
+A term is created when a post of a supported type is published, or saved while published. Posts published before support was added get their term the next time they are saved. To create terms for all of them at once, run `wp shadow-terms sync <post-type>`. Without WP-CLI, select the posts on the post list screen, choose **Edit** from **Bulk actions**, and click **Update** without changing anything. After updating from a version before 1.3.0, run `wp shadow-terms sync <post-type>` for each post type: it links each existing term to its post by ID, so the term no longer depends on the post's title.
 
 Draft, pending, and private posts have no term.
 
@@ -180,15 +182,17 @@ The site editor previews the block unfiltered. The front end shows only related 
 
 ## Development
 
-Requires Docker, Node 20 or later, and Composer.
+Requires Docker, Node 22 or later (CI uses 24), and Composer.
 
 ```sh
 composer install
-npm install
+npm ci
 npm run env:start
 ```
 
-The site runs at http://localhost:8940 (`admin` / `password`) on WordPress 7.1 with Twenty Twenty-Five. `.dev/mu-plugins/shadow-terms-demo.php` registers `organization` and `person` post types and adds Shadow Terms support so posts and people can be assigned an organization. `.dev/seed.php` creates four organizations (Umbrella Labs is a draft), three people, and three posts associated with them. Each organization page lists its related posts and people.
+The site runs at http://localhost:8940 (`admin` / `password`) on WordPress 7.1 with Twenty Twenty-Five. `.dev/mu-plugins/shadow-terms-demo.php` registers `organization` and `person` post types and adds Shadow Terms support so posts and people can be assigned an organization. `.dev/seed.php` creates four organizations (Umbrella Labs is a draft), three people, and three posts associated with them. Each organization page lists its related posts and people. The mu-plugin also registers `contact`, a post type that is neither publicly queryable nor in the REST API. The seed adds one contact, and a user for each role (`subscriber`, `contributor`, `author`, `editor`, password `password`) for `npm run verify` to sign in as.
+
+[AGENTS.md](AGENTS.md) says how to change the plugin: which checks run on your machine and which on a pull request, how to verify a change on the running site, and what a pull request must say. [REVIEW.md](REVIEW.md) lists what to check in a diff.
 
 Checks:
 
@@ -196,11 +200,16 @@ Checks:
 composer phpcs
 composer phpstan
 npm run lint:package
+npm test
 npm run env:test:start
 npm run test:php
+npm run test:php:multisite
+npm run verify
 ```
 
-PHPUnit runs in a second environment on port 8941 so it does not reset the demo site. The test site answers as `example.org`, as CI's does, because under wp-env's `localhost` `wp_mail()` refuses its own From address. CI installs its own test library on the runner. `npm run env:stop` and `npm run env:test:stop` stop the environments.
+PHPUnit runs in a second environment on port 8941 so it does not reset the demo site. The test site answers as `example.org`, as CI's does, because under wp-env's `localhost` `wp_mail()` refuses its own From address. CI installs its own test library on the runner. `npm run verify` sends real requests to the demo site, so it must be running. `npm run env:stop` and `npm run env:test:stop` stop the environments.
+
+`npm run env:floor:start`, then `npm run test:php:floor`, runs PHPUnit on PHP 7.4 and WordPress 5.9, the oldest the plugin supports. Pull requests do not run it.
 
 ## Changelog
 

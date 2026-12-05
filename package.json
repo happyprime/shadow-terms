@@ -19,7 +19,7 @@
 		"url": "https://github.com/happyprime/shadow-terms/issues"
 	},
 	"engines": {
-		"node": ">=20"
+		"node": ">=22"
 	},
 	"devDependencies": {
 		"@wordpress/env": "^12.3.0",
@@ -28,6 +28,8 @@
 	},
 	"scripts": {
 		"lint:package": "node ./node_modules/npm-package-json-lint/dist/cli.js ./package.json",
+		"test": "node --test \"bin/**/*.test.mjs\"",
+		"check:report": "node bin/report-checks.mjs",
 		"env:start": "wp-env start && npm run env:seed",
 		"env:seed": "wp-env run cli --env-cwd=wp-content/plugins/shadow-terms wp eval-file .dev/seed.php",
 		"env:stop": "wp-env stop",
@@ -37,6 +39,12 @@
 		"env:test:start": "wp-env start --config .wp-env.tests.json",
 		"env:test:stop": "wp-env stop --config .wp-env.tests.json",
 		"env:test:destroy": "wp-env destroy --config .wp-env.tests.json",
-		"test:php": "wp-env run cli --config .wp-env.tests.json --env-cwd=wp-content/plugins/shadow-terms vendor/bin/phpunit"
+		"test:php": "wp-env run cli --config .wp-env.tests.json --env-cwd=wp-content/plugins/shadow-terms vendor/bin/phpunit",
+		"test:php:multisite": "wp-env run cli --config .wp-env.tests.json --env-cwd=wp-content/plugins/shadow-terms env WP_MULTISITE=1 vendor/bin/phpunit",
+		"env:floor:start": "wp-env start --config .wp-env.floor.json",
+		"env:floor:stop": "wp-env stop --config .wp-env.floor.json",
+		"env:floor:destroy": "wp-env destroy --config .wp-env.floor.json",
+		"test:php:floor": "wp-env run cli --config .wp-env.floor.json --env-cwd=wp-content/plugins/shadow-terms vendor/bin/phpunit",
+		"verify": "node bin/verify.mjs"
 	}
 }
