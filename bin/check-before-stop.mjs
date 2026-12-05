@@ -1,7 +1,7 @@
 /**
  * Runs the cheap checks for what changed when a Claude Code turn ends: PHPCS
- * and PHPStan for PHP, `npm test` for `bin/`, and `npm run lint:package` for
- * `package.json`.
+ * and PHPStan for PHP, `npm test` for `bin/` and what its tests read, and
+ * `npm run lint:package` for `package.json` and its linter's rules.
  *
  * `.claude/settings.json` runs this as a Stop hook. It reads the hook's JSON
  * from standard input and answers with JSON on standard output:

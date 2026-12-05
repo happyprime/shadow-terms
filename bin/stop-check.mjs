@@ -8,9 +8,10 @@
  *
  * The hook runs what is cheap and says something for what changed: PHPCS on
  * changed PHP, PHPStan when PHP it analyses changed, `npm test` when a file
- * under `bin/` changed, and `npm run lint:package` when `package.json`
- * changed. PHPUnit needs a WordPress site in Docker, so it is left to the
- * pull request and to AGENTS.md.
+ * under `bin/` or a file its tests read changed, and `npm run lint:package`
+ * when `package.json` or its linter's rules changed. PHPUnit needs a
+ * WordPress site in Docker, so it is left to the pull request and to
+ * AGENTS.md.
  */
 
 /**
@@ -20,6 +21,9 @@ export const WATCHED = [
 	'*.php',
 	'bin',
 	'package.json',
+	'.npmpackagejsonlintrc.json',
+	'readme.txt',
+	'.wp-env.floor.json',
 	'phpcs.xml.dist',
 	'phpstan.neon.dist',
 	'composer.json',
@@ -27,9 +31,18 @@ export const WATCHED = [
 ];
 
 /**
- * Files that change what `npm test` runs.
+ * Files outside `bin/` that change what `npm test` runs or reads.
+ * `bin/floor.test.mjs` reads the last three.
  */
-export const RUN_ALL_JS = ['package.json'];
+export const RUN_ALL_JS = [
+	'package.json',
+	'plugin.php',
+	'readme.txt',
+	'.wp-env.floor.json',
+];
+
+// What `npm run lint:package` reads.
+const LINTED_PACKAGE = ['package.json', '.npmpackagejsonlintrc.json'];
 
 /**
  * Files that change what every PHP check does.
@@ -41,7 +54,8 @@ export const RUN_ALL_PHP = [
 	'composer.lock',
 ];
 
-// What `npm test` runs, and what its tests import or read.
+// What `npm test` runs, and what its tests import. `RUN_ALL_JS` names the
+// rest of what they read.
 const TESTED = /^bin\//;
 // What `phpcs.xml.dist` and its ruleset leave out.
 const NOT_STYLED = /(?:^|\/)(?:vendor|node_modules)\/|\.asset\.php$/;
@@ -61,9 +75,10 @@ const PHP = /\.php$/;
  * PHPCS runs on the changed PHP it styles, and PHPStan once, on everything,
  * when any PHP it analyses changed: a change to one function can break a
  * caller. A deleted PHP file runs both in full, since PHPCS has no file to
- * read and a caller may still need the file. A change under `bin/` or to
- * `package.json` runs `npm test`, and a change to `package.json` runs
- * `lint:package`. Pull requests still run everything, PHPUnit included.
+ * read and a caller may still need the file. A change under `bin/` or to a
+ * file in `RUN_ALL_JS` runs `npm test`, and a change to `package.json` or its
+ * linter's rules runs `lint:package`. Pull requests still run everything,
+ * PHPUnit included.
  *
  * @param {Array<{path: string, deleted: boolean}>} changes The changed files, relative to the repository.
  * @returns {Array<string[]>} Each command as its arguments, such as `['npm', 'test']`.
@@ -83,7 +98,7 @@ export const plan = (changes) => {
 		commands.push(['npm', 'test']);
 	}
 
-	if (any(['package.json'])) {
+	if (any(LINTED_PACKAGE)) {
 		commands.push(['npm', 'run', 'lint:package']);
 	}
 
