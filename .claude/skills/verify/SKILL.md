@@ -68,7 +68,9 @@ It checks:
 - Who can read a contact's shadow terms.
 - The life of a term: publish, rename, unpublish, republish, delete.
 - That `wp-content/debug.log` gained no PHP error, warning, notice, or
-  deprecation that names a file of the plugin.
+  deprecation that names a file of the plugin. It prints the first five other
+  new entries as notes. Read them: a `_doing_it_wrong()` notice the plugin
+  causes names `wp-includes/functions.php`, not the plugin.
 
 The command exits 1 when a check fails.
 

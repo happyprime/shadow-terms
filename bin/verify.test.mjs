@@ -16,6 +16,7 @@ import {
 	describeTaxonomy,
 	formatResult,
 	logEntries,
+	noteOtherEntries,
 	otherRole,
 	pluginErrors,
 	result,
@@ -440,4 +441,24 @@ test('an associate check that expects success fails unless the post holds the te
 		);
 		assert.equal(held.pass, true, `${check.name}: got ${held.got}`);
 	}
+});
+
+test('noteOtherEntries() shows the first five entries, one line each', () => {
+	const entries = Array.from(
+		{ length: 7 },
+		(_, index) =>
+			`[05-Dec-2026 00:00:0${index} UTC] PHP Notice:  Function register_taxonomy was called <strong>incorrectly</strong>. Entry ${index}. in /var/www/html/wp-includes/functions.php on line 6121`
+	);
+
+	entries[1] +=
+		'\nStack trace:\n#0 /var/www/html/wp-settings.php(700): do_action()';
+
+	const lines = noteOtherEntries(entries).split('\n');
+
+	assert.equal(lines.length, 6);
+	assert.match(lines[0], /^ {6}note: 7 other new entries in debug\.log\./);
+	assert.deepEqual(
+		lines.slice(1),
+		entries.slice(0, 5).map((entry) => `      ${entry.split('\n')[0]}`)
+	);
 });

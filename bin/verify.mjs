@@ -971,6 +971,25 @@ export function pluginErrors(entries) {
 }
 
 /**
+ * Writes the note on the new debug.log entries that `pluginErrors()` leaves out.
+ *
+ * A `_doing_it_wrong()` notice the plugin causes names
+ * `wp-includes/functions.php`, not the plugin, so the note shows the first
+ * five entries. A stack trace is cut, so each takes one line.
+ *
+ * @param {string[]} entries The entries.
+ * @returns {string} The note.
+ */
+export function noteOtherEntries(entries) {
+	return [
+		`note: ${entries.length} other new entries in debug.log. Read them with npm run env:cli -- tail -n 50 wp-content/debug.log.`,
+		...entries.slice(0, 5).map((entry) => entry.split('\n')[0]),
+	]
+		.map((line) => `      ${line}`)
+		.join('\n');
+}
+
+/**
  * Sends REST requests to the site as one user.
  */
 class Client {
@@ -1399,7 +1418,7 @@ async function cleanUp(site, fixtures) {
  *
  * @param {Site}   site  The site.
  * @param {number} start The log's size in bytes before the run.
- * @returns {Promise<{result: object, others: number}>} The result and the number of other new entries.
+ * @returns {Promise<{result: object, others: string[]}>} The result and the other new entries.
  */
 async function checkLog(site, start) {
 	const check = {
@@ -1414,7 +1433,7 @@ async function checkLog(site, start) {
 				'no plugin errors',
 				'debug.log could not be read over HTTP'
 			),
-			others: 0,
+			others: [],
 		};
 	}
 
@@ -1428,7 +1447,7 @@ async function checkLog(site, start) {
 
 	return {
 		result: result(check, 'no plugin errors', got),
-		others: entries.length - errors.length,
+		others: entries.filter((entry) => !errors.includes(entry)),
 	};
 }
 
@@ -1534,10 +1553,8 @@ async function main() {
 	const { result: logResult, others } = await checkLog(site, logStart);
 	report(logResult);
 
-	if (others > 0) {
-		console.log(
-			`      note: ${others} other new entries in debug.log. Read them with npm run env:cli -- tail -n 50 wp-content/debug.log.`
-		);
+	if (others.length) {
+		console.log(noteOtherEntries(others));
 	}
 
 	const summary = summarize(results);
