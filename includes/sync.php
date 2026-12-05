@@ -7,12 +7,16 @@
 
 namespace ShadowTerms\Sync;
 
+use ShadowTerms\API;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
 add_action( 'wp_after_insert_post', __NAMESPACE__ . '\sync_shadow_taxonomies', 10, 4 );
-add_action( 'deleted_post', __NAMESPACE__ . '\delete_term', 10, 2 );
+
+// Core deletes a post's meta, and the link to its term with it, before `delete_post` fires.
+add_action( 'before_delete_post', __NAMESPACE__ . '\delete_term', 10, 2 );
 add_filter( 'is_protected_meta', __NAMESPACE__ . '\protect_stored_associations', 10, 3 );
 
 /**
@@ -65,6 +69,93 @@ function get_stored_associations( int $post_id, string $taxonomy ): array {
 }
 
 /**
+ * Stores the link between a post and its shadow term.
+ *
+ * @since 1.3.0
+ *
+ * @param int $post_id The post ID.
+ * @param int $term_id The term ID.
+ */
+function link_term( int $post_id, int $term_id ): void {
+	update_post_meta( $post_id, '_shadow_terms_term_id', $term_id );
+	update_term_meta( $term_id, '_shadow_terms_post_id', $post_id );
+}
+
+/**
+ * Creates a post's shadow term and links it to the post.
+ *
+ * @since 1.3.0
+ *
+ * @param \WP_Post $post     The post.
+ * @param string   $taxonomy The shadow taxonomy.
+ * @return int|\WP_Error The term ID, or the error from wp_insert_term().
+ */
+function create_term( \WP_Post $post, string $taxonomy ) {
+	// Core refuses a second term with one name unless it gets a slug that no term has.
+	$slug = wp_unique_term_slug(
+		$post->post_name,
+		(object) array(
+			'taxonomy' => $taxonomy,
+			'parent'   => 0,
+		)
+	);
+
+	$term = wp_insert_term( $post->post_title, $taxonomy, array( 'slug' => $slug ) );
+
+	if ( is_wp_error( $term ) ) {
+		return $term;
+	}
+
+	link_term( $post->ID, (int) $term['term_id'] );
+
+	return (int) $term['term_id'];
+}
+
+/**
+ * Finds the ID of a post's shadow term.
+ *
+ * A term created before 1.3.0 has no link. The post's title finds it, if no
+ * other post owns it.
+ *
+ * @since 1.3.0
+ *
+ * @param int    $post_id  The post ID.
+ * @param string $taxonomy The shadow taxonomy.
+ * @param string $title    The name of a term with no link that can be the post's. Empty to find only a linked term.
+ * @return int The term ID. 0 if the post has no term.
+ */
+function find_term_id( int $post_id, string $taxonomy, string $title ): int {
+	$term_id = absint( get_post_meta( $post_id, '_shadow_terms_term_id', true ) );
+
+	if ( $term_id && get_term( $term_id, $taxonomy ) instanceof \WP_Term ) {
+		return $term_id;
+	}
+
+	if ( '' === $title ) {
+		return 0;
+	}
+
+	$term_ids = get_terms(
+		array(
+			'taxonomy'   => $taxonomy,
+			'name'       => $title,
+			'hide_empty' => false,
+			'fields'     => 'ids',
+		)
+	);
+
+	foreach ( is_array( $term_ids ) ? $term_ids : array() as $candidate_id ) {
+		$owner_id = absint( get_term_meta( (int) $candidate_id, '_shadow_terms_post_id', true ) );
+
+		if ( 0 === $owner_id || $post_id === $owner_id ) {
+			return (int) $candidate_id;
+		}
+	}
+
+	return 0;
+}
+
+/**
  * Associate terms from registered "shadow" taxonomies with the titles of
  * published posts with support for those taxonomies.
  *
@@ -102,75 +193,56 @@ function sync_shadow_taxonomies( int $post_id, \WP_Post $post_after, bool $updat
 		return;
 	}
 
-	// Collect any existing terms associated with the post's title(s).
-	$term_before = '' === $title_before ? false : get_term_by( 'name', $title_before, $taxonomy );
-	$term_after  = '' === $title_after ? false : get_term_by( 'name', $title_after, $taxonomy );
+	// A post that was not published has no term, so a term with its title belongs to another post.
+	$term_id = find_term_id( $post_id, $taxonomy, 'publish' === $status_before ? $title_before : '' );
 
-	// If a post transitioned from not-published to published, associate a term with the new title.
-	if ( 'publish' !== $status_before && 'publish' === $status_after && false === $term_after ) {
-		// Determine if any previous connections can be restored.
+	// If the post transitioned from published to not published, remove its term.
+	if ( 'publish' !== $status_after ) {
+		if ( $term_id ) {
+			update_post_meta( $post_id, "{$taxonomy}_associated_posts", get_objects_in_term( $term_id, $taxonomy ) );
+			wp_delete_term( $term_id, $taxonomy );
+		}
+
+		delete_post_meta( $post_id, '_shadow_terms_term_id' );
+
+		return;
+	}
+
+	// If a published post has no term, create one and restore its stored associations.
+	if ( 0 === $term_id ) {
 		$existing_associations = get_stored_associations( $post_id, $taxonomy );
 
-		$new_term = wp_insert_term( $title_after, $taxonomy );
+		$term_id = create_term( $post_after, $taxonomy );
 
-		if ( is_wp_error( $new_term ) ) {
+		if ( is_wp_error( $term_id ) ) {
 			return;
 		}
 
 		foreach ( $existing_associations as $association ) {
 			// Append so the associated post keeps its other terms in this taxonomy.
-			wp_set_object_terms( $association, $new_term['term_id'], $taxonomy, true );
+			wp_set_object_terms( $association, $term_id, $taxonomy, true );
 		}
 
 		return;
 	}
 
-	$changed = $title_before !== $title_after || $slug_before !== $slug_after;
+	// Link a term from before 1.3.0, which was found by its name.
+	if ( absint( get_post_meta( $post_id, '_shadow_terms_term_id', true ) ) !== $term_id ) {
+		link_term( $post_id, $term_id );
+	}
 
-	// If a post is to remain published, but the title or slug has changed, update the term.
-	if ( $term_before && 'publish' === $post_after->post_status && $changed ) {
-		wp_update_term(
-			$term_before->term_id,
-			$taxonomy,
-			array(
-				'name' => $title_after,
-				'slug' => $slug_after,
-			)
-		);
-
+	if ( $title_before === $title_after && $slug_before === $slug_after ) {
 		return;
 	}
 
-	// If a post is already published and not undergoing a status change, but does not
-	// have an associated term, create one.
-	if ( 'publish' === $status_before && 'publish' === $status_after && false === $term_after ) {
-		// In the very unlikely condition that a term _was_ associated, but now is
-		// lost to the ether, attempt to restore previous post associations.
-		$existing_associations = get_stored_associations( $post_id, $taxonomy );
+	$term_args = array( 'slug' => $slug_after );
 
-		$new_term = wp_insert_term( $title_after, $taxonomy );
-
-		if ( is_wp_error( $new_term ) ) {
-			return;
-		}
-
-		foreach ( $existing_associations as $association ) {
-			// Append so the associated post keeps its other terms in this taxonomy.
-			wp_set_object_terms( $association, $new_term['term_id'], $taxonomy, true );
-		}
-
-		return;
+	// A term must have a name, so an empty title keeps the one it has.
+	if ( '' !== $title_after ) {
+		$term_args['name'] = $title_after;
 	}
 
-	// If the post transitioned from published to not published, remove the associated term.
-	if ( 'publish' !== $status_after && $term_before ) {
-		$associated_posts = get_objects_in_term( $term_before->term_id, $taxonomy );
-
-		update_post_meta( $post_id, "{$taxonomy}_associated_posts", $associated_posts );
-		wp_delete_term( $term_before->term_id, $taxonomy );
-
-		return;
-	}
+	wp_update_term( $term_id, $taxonomy, $term_args );
 }
 
 /**
@@ -186,16 +258,9 @@ function delete_term( $post_id, \WP_Post $post ): void {
 		return;
 	}
 
-	$taxonomy = "{$post->post_type}_connect";
+	$term_id = API\get_term_id( $post->ID );
 
-	// Bail if this post type's shadow taxonomy has not been registered.
-	if ( ! taxonomy_exists( $taxonomy ) ) {
-		return;
-	}
-
-	$term = get_term_by( 'slug', $post->post_name, $taxonomy );
-
-	if ( $term ) {
-		wp_delete_term( $term->term_id, $taxonomy );
+	if ( 0 !== $term_id ) {
+		wp_delete_term( $term_id, "{$post->post_type}_connect" );
 	}
 }

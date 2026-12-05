@@ -8,6 +8,7 @@
 namespace ShadowTerms\Taxonomy;
 
 use ShadowTerms\API;
+use ShadowTerms\Sync;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -223,10 +224,10 @@ function handle_rest_associate( \WP_REST_Request $request ): \WP_REST_Response {
 
 	// Recreate a missing term, as the sync does the next time the post is saved.
 	if ( 0 === $term_id ) {
-		$new_term = wp_insert_term( $post->post_title, $taxonomy_slug );
+		$new_term = Sync\create_term( $post, $taxonomy_slug );
 
 		if ( ! is_wp_error( $new_term ) ) {
-			$term_id = (int) $new_term['term_id'];
+			$term_id = $new_term;
 		}
 	}
 
