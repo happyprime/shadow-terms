@@ -250,6 +250,18 @@ class TestSyncPostType extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Returns the IDs of the objects that have an example shadow term.
+	 *
+	 * @param int $term_id The term ID.
+	 * @return int[] The object IDs.
+	 */
+	private function objects_in_term( int $term_id ): array {
+		$object_ids = get_objects_in_term( $term_id, 'example_connect' );
+
+		return is_array( $object_ids ) ? array_map( 'intval', $object_ids ) : array();
+	}
+
+	/**
 	 * Asserts that a post and a term named for its title store each other's ID, and returns the term ID.
 	 *
 	 * @param int $post_id The post ID.
@@ -370,26 +382,31 @@ class TestSyncPostType extends WP_UnitTestCase {
 		$this->assertSame( $old_terms[0], $this->assert_owns_term( $first_id ) );
 		$this->assertNotSame( $old_terms[0], $second_term_id );
 		$this->assertSame( $old_terms, $this->object_term_ids( $article_id ) );
-		$this->assertSame( array(), get_objects_in_term( $second_term_id, 'example_connect' ) );
+		$this->assertSame( array(), $this->objects_in_term( $second_term_id ) );
 	}
 
 	/**
-	 * A new term goes to the posts stored on its post, and each keeps its other shadow terms.
+	 * A new term goes to the existing posts of a connected type stored on its post, and each keeps its other shadow terms.
 	 */
 	public function test_new_term_restores_stored_associations(): void {
 		$linked_id  = $this->create_post( 'Acme' );
 		$post_id    = $this->create_post_without_term( 'Globex' );
 		$article_id = $this->create_article();
+		$page_id    = $this->factory()->post->create( array( 'post_type' => 'page' ) );
 		$other_term = \ShadowTerms\API\get_term_id( $linked_id );
 
+		// get_post( 0 ) returns the global post, which must not get the term.
+		$GLOBALS['post'] = get_post( $this->create_article() );
+
 		wp_set_object_terms( $article_id, $other_term, 'example_connect' );
-		update_post_meta( $post_id, 'example_connect_associated_posts', array( $article_id ) );
+		update_post_meta( $post_id, 'example_connect_associated_posts', array( 0, 'abc', PHP_INT_MAX, $page_id, $article_id ) );
 
 		$this->assertSame( $this->outcome( 1, 0, 1 ), $this->sync() );
 
 		$term_id = $this->assert_owns_term( $post_id );
 
 		$this->assertEqualsCanonicalizing( array( $other_term, $term_id ), $this->object_term_ids( $article_id ) );
+		$this->assertSame( array( $article_id ), $this->objects_in_term( $term_id ) );
 	}
 
 	/**
