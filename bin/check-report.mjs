@@ -44,6 +44,7 @@ const CONFIG_FILES = [
 		/^bin\/(?:check-report|report-checks|check-before-stop|stop-check|review-round(?:-hook|-status)?)\.mjs$/,
 		'this report, a hook or the review-round status',
 	],
+	[/^bin\/verify\.mjs$/, 'what `verify` checks'],
 ];
 
 // Comments that turn a check off for a line, a block or a file.

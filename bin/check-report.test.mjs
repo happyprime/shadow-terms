@@ -129,6 +129,7 @@ describe('check configuration', () => {
 		'bin/review-round.mjs',
 		'bin/review-round-hook.mjs',
 		'bin/review-round-status.mjs',
+		'bin/verify.mjs',
 	]) {
 		it(`lists a change to ${filename}`, () => {
 			const lines = section(
