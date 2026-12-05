@@ -21,13 +21,16 @@ class CLI_Command {
 	/**
 	 * Creates or links the shadow term of each published post of a post type.
 	 *
-	 * A published post with no term gets one. A post whose term was created
-	 * before version 1.3.0 is linked to it. Posts that are not published are
-	 * skipped. A second run changes nothing.
+	 * A post with no link takes a term with its title and no link, such as one
+	 * created before version 1.3.0, when the term has the post's slug or no
+	 * other published post of the type has the title. Otherwise it gets a new
+	 * term. So when posts with one title share an old term, the post with the
+	 * term's slug keeps the term and its associations.
 	 *
-	 * Posts are read 100 at a time, in order of ID. When posts with one title
-	 * share a term from before 1.3.0, the post with the lowest ID keeps the
-	 * term and its associations, and each other post gets a new term.
+	 * A published post with no title and no term is skipped: a term needs a
+	 * name. Posts that are not published are not read. A second run changes
+	 * nothing. The command exits 1 when the post type has no shadow taxonomy
+	 * or a term could not be created.
 	 *
 	 * ## OPTIONS
 	 *
@@ -37,7 +40,7 @@ class CLI_Command {
 	 * ## EXAMPLES
 	 *
 	 *     $ wp shadow-terms sync organization
-	 *     Success: 12 created, 3 linked, 40 already linked.
+	 *     Success: 12 created, 3 linked, 40 already linked, 1 skipped with no title.
 	 *
 	 * @since 1.3.0
 	 *
@@ -55,10 +58,11 @@ class CLI_Command {
 		}
 
 		$summary = sprintf(
-			'%d created, %d linked, %d already linked',
+			'%d created, %d linked, %d already linked, %d skipped with no title',
 			$result['created'],
 			$result['linked'],
-			$result['already_linked']
+			$result['already_linked'],
+			$result['untitled']
 		);
 
 		if ( array() !== $result['failed'] ) {

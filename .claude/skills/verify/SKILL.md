@@ -68,7 +68,8 @@ It checks:
   taxonomy, one that is not connected, and a published post with no title,
   which has no term.
 - Who can read a contact's shadow terms.
-- The life of a term: publish, rename, unpublish, republish, delete.
+- The life of a term: publish, rename, a new slug, unpublish, republish,
+  delete.
 - That an organization keeps its own term when another has its title, when
   its slug differs from its title, and when its title is emptied.
 - That `wp-content/debug.log` gained no PHP error, warning, notice, or

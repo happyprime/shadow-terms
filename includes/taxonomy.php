@@ -239,7 +239,16 @@ function handle_rest_associate( \WP_REST_Request $request ) {
 	}
 
 	// Append so the associated post keeps its other terms in this taxonomy.
-	wp_set_object_terms( $associated_post_id, $term_id, $taxonomy_slug, true );
+	$assigned = wp_set_object_terms( $associated_post_id, $term_id, $taxonomy_slug, true );
+
+	// Core skips a term ID that no longer exists and returns an empty list.
+	if ( is_wp_error( $assigned ) || array() === $assigned ) {
+		return new \WP_Error(
+			'shadow_terms_not_assigned',
+			__( 'The shadow term could not be assigned to the associated post.', 'shadow-terms' ),
+			[ 'status' => 500 ]
+		);
+	}
 
 	$associated_posts = new \WP_Query(
 		[

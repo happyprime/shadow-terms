@@ -56,10 +56,10 @@ function get_term_id( int $post_id ): int {
 		return 0;
 	}
 
-	// A post that is not published has no term, so a term with its title belongs to another post.
-	$title = 'publish' === $post->post_status ? $post->post_title : '';
+	// Only a published post can take a term by its title, so a draft never reaches another post's term.
+	$versions = 'publish' === $post->post_status ? array( $post ) : array();
 
-	return \ShadowTerms\Sync\find_term_id( $post->ID, $taxonomy, $title );
+	return \ShadowTerms\Sync\find_term_id( $post->ID, $taxonomy, $versions );
 }
 
 /**
@@ -87,17 +87,22 @@ function get_post_id( int $term_id ): int {
 
 	$owner_id = absint( get_term_meta( $term->term_id, '_shadow_terms_post_id', true ) );
 
-	// get_post( 0 ) returns the global post.
-	if ( $owner_id && get_post( $owner_id ) ) {
+	// The post must link back. An imported term can name a post ID from another site.
+	if ( $owner_id && \ShadowTerms\Sync\is_linked( $owner_id, $term->term_id ) ) {
 		return $owner_id;
 	}
 
-	// A term created before 1.3.0 has no stored post.
+	// A term with no link, such as one created before 1.3.0, has only its name. The oldest post with the name is returned.
 	$query = new \WP_Query(
 		[
 			'post_type'              => $post_type,
 			'title'                  => $term->name,
 			'fields'                 => 'ids',
+			'posts_per_page'         => 1,
+			'orderby'                => [
+				'date' => 'ASC',
+				'ID'   => 'ASC',
+			],
 			'no_found_rows'          => true,
 			'update_post_meta_cache' => false,
 			'update_term_meta_cache' => false,
@@ -105,7 +110,7 @@ function get_post_id( int $term_id ): int {
 	);
 
 	$post_ids = is_array( $query->posts ) ? $query->posts : [];
-	$post_id  = array_pop( $post_ids );
+	$post_id  = reset( $post_ids );
 
 	return is_numeric( $post_id ) ? (int) $post_id : 0;
 }
@@ -143,7 +148,7 @@ function get_connected_post_types( string $post_type ): array {
 			'add_post_type_support()',
 			sprintf(
 				/* translators: 1: Post type name. 2: Feature name. */
-				esc_html__( 'The %1$s post type supports %2$s with no post types to connect, so no editor shows its terms. Pass an array of post types after %2$s.', 'shadow-terms' ),
+				esc_html__( 'The %1$s post type supports %2$s with no post types to connect, so no editor shows its terms. Name the post types to connect after %2$s.', 'shadow-terms' ),
 				'<code>' . esc_html( $post_type ) . '</code>',
 				'<code>shadow-terms</code>'
 			),

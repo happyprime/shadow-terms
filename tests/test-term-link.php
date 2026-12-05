@@ -82,6 +82,37 @@ class TestTermLink extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Provides a term with no link, a published post that may have its name, and whether a new post with the name takes the term.
+	 *
+	 * @return array<string, array{string, string, bool, bool}> The term's slug, the slug of a published post with the name (empty for none), whether the term stores a post that does not link back, and whether the new post takes the term.
+	 */
+	public function data_unlinked_term_and_new_post(): array {
+		return array(
+			'unique title, same slug'                => array( 'acme', '', false, true ),
+			'unique title, other slug'               => array( 'acme-inc', '', false, true ),
+			'unique title, term stores another post' => array( 'acme', '', true, true ),
+			'shared title, same slug'                => array( 'acme', 'acme-inc', false, true ),
+			'shared title, other slug'               => array( 'acme', 'acme', false, false ),
+		);
+	}
+
+	/**
+	 * Provides which of two posts that share a term from before 1.3.0 stops being published, and how.
+	 *
+	 * @return array<string, array{bool, string}> Whether the post with the term's slug leaves, and the status it leaves publish for. `delete` deletes it.
+	 */
+	public function data_legacy_twin_leaves(): array {
+		return array(
+			'post with the slug unpublished'     => array( true, 'draft' ),
+			'post with the slug trashed'         => array( true, 'trash' ),
+			'post with the slug deleted'         => array( true, 'delete' ),
+			'post with another slug unpublished' => array( false, 'draft' ),
+			'post with another slug trashed'     => array( false, 'trash' ),
+			'post with another slug deleted'     => array( false, 'delete' ),
+		);
+	}
+
+	/**
 	 * Provides how a copy of a post gets the post's link, and what happens to the copy after.
 	 *
 	 * @return array<string, array{string, bool, string}> The copy's status, whether it is saved after the link is copied, and the status it leaves publish for. `delete` deletes it.
@@ -159,6 +190,47 @@ class TestTermLink extends WP_UnitTestCase {
 		}
 
 		return $post_id;
+	}
+
+	/**
+	 * Updates a post with no sync, as versions before 1.3.0 did when the change left the term as it was.
+	 *
+	 * @param int                  $post_id The post ID.
+	 * @param array<string, mixed> $fields  The fields to change.
+	 */
+	private function update_legacy_post( int $post_id, array $fields ): void {
+		remove_action( 'wp_after_insert_post', 'ShadowTerms\Sync\sync_shadow_taxonomies', 10 );
+		$this->update_post( $post_id, $fields );
+		add_action( 'wp_after_insert_post', 'ShadowTerms\Sync\sync_shadow_taxonomies', 10, 4 );
+	}
+
+	/**
+	 * Creates an example shadow term with no link and returns the ID.
+	 *
+	 * @param string $name The term name.
+	 * @param string $slug The term slug.
+	 * @return int The term ID.
+	 */
+	private function create_unlinked_term( string $name, string $slug ): int {
+		$term = wp_insert_term( $name, 'example_connect', array( 'slug' => $slug ) );
+
+		if ( is_wp_error( $term ) ) {
+			$this->fail( "Failed to create {$name} term." );
+		}
+
+		return (int) $term['term_id'];
+	}
+
+	/**
+	 * Returns the slug of an example shadow term.
+	 *
+	 * @param int $term_id The term ID.
+	 * @return string The slug. Empty if the term does not exist.
+	 */
+	private function term_slug( int $term_id ): string {
+		$term = get_term( $term_id, 'example_connect' );
+
+		return $term instanceof WP_Term ? $term->slug : '';
 	}
 
 	/**
@@ -507,7 +579,7 @@ class TestTermLink extends WP_UnitTestCase {
 	/**
 	 * Two posts that shared a term before 1.3.0 each own a term once saved.
 	 *
-	 * The first post saved keeps the old term and its associations.
+	 * The post with the old term's slug keeps the term and its associations, whichever post is saved first.
 	 *
 	 * @dataProvider data_save_order
 	 *
@@ -522,25 +594,262 @@ class TestTermLink extends WP_UnitTestCase {
 		$old_terms = $this->term_ids_named( 'Annual Report' );
 
 		$this->assertCount( 1, $old_terms );
+		$this->assertSame( 'annual-report', $this->term_slug( $old_terms[0] ) );
+		$this->assertSame( 'annual-report-2', get_post_field( 'post_name', $second_id ) );
 
 		$article_id = $this->create_article();
 
 		wp_set_object_terms( $article_id, $old_terms[0], 'example_connect' );
 
-		$adopter_id = $first_saves_first ? $first_id : $second_id;
-		$other_id   = $first_saves_first ? $second_id : $first_id;
+		$this->update_post( $first_saves_first ? $first_id : $second_id, array() );
+		$this->update_post( $first_saves_first ? $second_id : $first_id, array() );
 
-		$this->update_post( $adopter_id, array() );
-		$this->update_post( $other_id, array() );
+		$second_term_id = \ShadowTerms\API\get_term_id( $second_id );
 
-		$other_term_id = \ShadowTerms\API\get_term_id( $other_id );
-
-		$this->assertSame( $old_terms[0], \ShadowTerms\API\get_term_id( $adopter_id ) );
-		$this->assertNotSame( 0, $other_term_id );
-		$this->assertNotSame( $old_terms[0], $other_term_id );
-		$this->assertSame( $adopter_id, \ShadowTerms\API\get_post_id( $old_terms[0] ) );
-		$this->assertSame( $other_id, \ShadowTerms\API\get_post_id( $other_term_id ) );
+		$this->assertSame( $old_terms[0], \ShadowTerms\API\get_term_id( $first_id ) );
+		$this->assertNotSame( 0, $second_term_id );
+		$this->assertNotSame( $old_terms[0], $second_term_id );
+		$this->assertSame( $first_id, \ShadowTerms\API\get_post_id( $old_terms[0] ) );
+		$this->assertSame( $second_id, \ShadowTerms\API\get_post_id( $second_term_id ) );
 		$this->assertSame( array( $old_terms[0] ), $this->object_term_ids( $article_id ) );
+	}
+
+	/**
+	 * Two terms from before 1.3.0 with one name each stay with the post whose slug they have, whichever post is saved first.
+	 *
+	 * Versions before 1.3.0 renamed a term with its post, so a post renamed to another post's title left two terms with one name.
+	 *
+	 * @dataProvider data_save_order
+	 *
+	 * @param bool $first_saves_first Whether the post that kept its title is saved first.
+	 * @param bool $hierarchical      Whether the shadow taxonomy is hierarchical.
+	 */
+	public function test_legacy_terms_with_one_name_stay_with_their_slugs( bool $first_saves_first, bool $hierarchical ): void {
+		$this->set_hierarchical( $hierarchical );
+
+		$report_id      = $this->create_legacy_post( 'Annual Report' );
+		$budget_id      = $this->create_legacy_post( 'Budget' );
+		$report_term_id = $this->term_ids_named( 'Annual Report' )[0];
+		$budget_term_id = $this->term_ids_named( 'Budget' )[0];
+
+		$this->update_legacy_post( $budget_id, array( 'post_title' => 'Annual Report' ) );
+		wp_update_term( $budget_term_id, 'example_connect', array( 'name' => 'Annual Report' ) );
+
+		$this->assertSame( 'budget', $this->term_slug( $budget_term_id ) );
+		$this->assertCount( 2, $this->term_ids_named( 'Annual Report' ) );
+
+		$this->update_post( $first_saves_first ? $report_id : $budget_id, array() );
+		$this->update_post( $first_saves_first ? $budget_id : $report_id, array() );
+
+		$this->assertSame( $report_term_id, \ShadowTerms\API\get_term_id( $report_id ) );
+		$this->assertSame( $budget_term_id, \ShadowTerms\API\get_term_id( $budget_id ) );
+		$this->assertCount( 2, $this->term_ids_named( 'Annual Report' ) );
+	}
+
+	/**
+	 * A newly published post takes a term with its name and no link when the term has its slug or no other published post has the name.
+	 *
+	 * An import creates the terms before it inserts each published post.
+	 *
+	 * @dataProvider data_unlinked_term_and_new_post
+	 *
+	 * @param string $term_slug    The term's slug.
+	 * @param string $other_slug   The slug of a published post with the name. Empty for none.
+	 * @param bool   $stores_other Whether the term stores a post that does not link back.
+	 * @param bool   $takes        Whether the new post takes the term.
+	 */
+	public function test_new_post_takes_a_term_with_no_link( string $term_slug, string $other_slug, bool $stores_other, bool $takes ): void {
+		$term_id    = $this->create_unlinked_term( 'Acme', $term_slug );
+		$article_id = $this->create_article();
+
+		wp_set_object_terms( $article_id, $term_id, 'example_connect' );
+
+		// An imported term keeps the post ID from the site it came from.
+		if ( $stores_other ) {
+			update_term_meta( $term_id, '_shadow_terms_post_id', $this->factory()->post->create( array( 'post_type' => 'page' ) ) );
+		}
+
+		$other_id = '' === $other_slug ? 0 : $this->create_legacy_post( 'Acme', $other_slug );
+		$post_id  = $this->create_post( 'Acme' );
+
+		$this->assertSame( array( $term_id ), $this->object_term_ids( $article_id ) );
+
+		if ( $takes ) {
+			$this->assertSame( $term_id, \ShadowTerms\API\get_term_id( $post_id ) );
+			$this->assertTrue( \ShadowTerms\Sync\is_linked( $post_id, $term_id ) );
+			$this->assertSame( array( $term_id ), $this->term_ids_named( 'Acme' ) );
+
+			return;
+		}
+
+		$this->assertNotSame( 0, \ShadowTerms\API\get_term_id( $post_id ) );
+		$this->assertNotSame( $term_id, \ShadowTerms\API\get_term_id( $post_id ) );
+		$this->assertSame( $term_id, \ShadowTerms\API\get_term_id( $other_id ) );
+	}
+
+	/**
+	 * A title cleared before 1.3.0 and set again after it finds the post's term.
+	 */
+	public function test_title_set_again_finds_a_legacy_term(): void {
+		$post_id    = $this->create_legacy_post( 'Cherry' );
+		$old_terms  = $this->term_ids_named( 'Cherry' );
+		$article_id = $this->create_article();
+
+		wp_set_object_terms( $article_id, $old_terms[0], 'example_connect' );
+
+		// Versions before 1.3.0 left the term as it was when the title was cleared (#78).
+		$this->update_legacy_post( $post_id, array( 'post_title' => '' ) );
+		$this->update_post( $post_id, array( 'post_title' => 'Cherry' ) );
+
+		$this->assertSame( $old_terms, $this->term_ids_named( 'Cherry' ) );
+		$this->assertSame( $old_terms[0], \ShadowTerms\API\get_term_id( $post_id ) );
+		$this->assertTrue( \ShadowTerms\Sync\is_linked( $post_id, $old_terms[0] ) );
+		$this->assertSame( $old_terms, $this->object_term_ids( $article_id ) );
+	}
+
+	/**
+	 * A post whose term was deleted gets a new term, and leaves a term from before 1.3.0 to the post with its slug.
+	 */
+	public function test_post_whose_term_was_deleted_leaves_a_legacy_term_alone(): void {
+		$legacy_id = $this->create_legacy_post( 'Nectarine' );
+		$old_terms = $this->term_ids_named( 'Nectarine' );
+		$post_id   = $this->create_post( 'Nectarine' );
+
+		wp_delete_term( \ShadowTerms\API\get_term_id( $post_id ), 'example_connect' );
+
+		$this->update_post( $post_id, array() );
+
+		$term_id = \ShadowTerms\API\get_term_id( $post_id );
+
+		$this->assertSame( $old_terms[0], \ShadowTerms\API\get_term_id( $legacy_id ) );
+		$this->assertNotSame( 0, $term_id );
+		$this->assertNotSame( $old_terms[0], $term_id );
+	}
+
+	/**
+	 * A post that stops being published leaves a term from before 1.3.0 to another published post with its name.
+	 *
+	 * @dataProvider data_legacy_twin_leaves
+	 *
+	 * @param bool   $slug_holder_leaves Whether the post with the term's slug leaves.
+	 * @param string $then               The status the post leaves publish for, or `delete`.
+	 */
+	public function test_leaving_post_keeps_a_shared_legacy_term( bool $slug_holder_leaves, string $then ): void {
+		$first_id   = $this->create_legacy_post( 'Annual Report' );
+		$second_id  = $this->create_legacy_post( 'Annual Report' );
+		$old_terms  = $this->term_ids_named( 'Annual Report' );
+		$article_id = $this->create_article();
+
+		$this->assertSame( 'annual-report', $this->term_slug( $old_terms[0] ) );
+
+		wp_set_object_terms( $article_id, $old_terms[0], 'example_connect' );
+
+		$leaving_id   = $slug_holder_leaves ? $first_id : $second_id;
+		$remaining_id = $slug_holder_leaves ? $second_id : $first_id;
+
+		if ( 'delete' === $then ) {
+			wp_delete_post( $leaving_id, true );
+		} else {
+			$this->update_post( $leaving_id, array( 'post_status' => $then ) );
+		}
+
+		$this->assertSame( $old_terms, $this->term_ids_named( 'Annual Report' ) );
+		$this->assertSame( $old_terms[0], \ShadowTerms\API\get_term_id( $remaining_id ) );
+		$this->assertSame( $old_terms, $this->object_term_ids( $article_id ) );
+		$this->assertSame( '', get_post_meta( $leaving_id, 'example_connect_associated_posts', true ) );
+	}
+
+	/**
+	 * Deleting a published post with an empty title deletes its term.
+	 *
+	 * Only the link finds this term, and core deletes the post's half before `delete_post` fires.
+	 */
+	public function test_deleting_a_post_with_an_empty_title_deletes_its_term(): void {
+		$post_id = $this->create_post( 'Cherry' );
+		$term_id = \ShadowTerms\API\get_term_id( $post_id );
+
+		$this->update_post( $post_id, array( 'post_title' => '' ) );
+
+		$this->assertSame( $term_id, \ShadowTerms\API\get_term_id( $post_id ) );
+
+		wp_delete_post( $post_id, true );
+
+		$this->assertNull( get_term( $term_id, 'example_connect' ) );
+	}
+
+	/**
+	 * A title emptied in the same save as a slug change leaves the term its name and gives it the slug.
+	 */
+	public function test_emptied_title_and_new_slug_keep_the_name_and_change_the_slug(): void {
+		$post_id = $this->create_post( 'Cherry' );
+		$term_id = \ShadowTerms\API\get_term_id( $post_id );
+
+		$this->update_post(
+			$post_id,
+			array(
+				'post_title' => '',
+				'post_name'  => 'morello',
+			)
+		);
+
+		$this->assertSame( 'morello', get_post_field( 'post_name', $post_id ) );
+		$this->assertSame( $term_id, \ShadowTerms\API\get_term_id( $post_id ) );
+		$this->assertSame( 'Cherry', $this->term_name( $term_id ) );
+		$this->assertSame( 'morello', $this->term_slug( $term_id ) );
+	}
+
+	/**
+	 * A term whose stored post does not link back leads to the post with its name.
+	 *
+	 * An imported term keeps the post ID from the site it came from.
+	 */
+	public function test_post_lookup_skips_a_stored_post_that_does_not_link_back(): void {
+		$page_id   = $this->factory()->post->create( array( 'post_type' => 'page' ) );
+		$post_id   = $this->create_legacy_post( 'Acme' );
+		$old_terms = $this->term_ids_named( 'Acme' );
+
+		update_term_meta( $old_terms[0], '_shadow_terms_post_id', $page_id );
+
+		$this->assertSame( $post_id, \ShadowTerms\API\get_post_id( $old_terms[0] ) );
+	}
+
+	/**
+	 * A term with no link leads to the oldest post with its name, past the site's posts_per_page, with a query for one post.
+	 */
+	public function test_post_lookup_by_name_reads_one_post_and_returns_the_oldest(): void {
+		$post_ids = array();
+		$sizes    = array();
+		$last_day = 20 - (int) get_option( 'posts_per_page' );
+
+		remove_action( 'wp_after_insert_post', 'ShadowTerms\Sync\sync_shadow_taxonomies', 10 );
+
+		// The post created first is the newest, so neither the newest nor the lowest ID is the oldest.
+		for ( $day = 20; $day >= $last_day; $day-- ) {
+			$post_ids[] = $this->factory()->post->create(
+				array(
+					'post_type'   => 'example',
+					'post_title'  => 'Annual Report',
+					'post_status' => 'publish',
+					'post_date'   => "2020-01-{$day} 00:00:00",
+				)
+			);
+		}
+
+		add_action( 'wp_after_insert_post', 'ShadowTerms\Sync\sync_shadow_taxonomies', 10, 4 );
+
+		$term_id = $this->create_unlinked_term( 'Annual Report', 'annual-report' );
+
+		add_action(
+			'pre_get_posts',
+			static function ( WP_Query $query ) use ( &$sizes ): void {
+				if ( 'example' === $query->get( 'post_type' ) ) {
+					$sizes[] = $query->get( 'posts_per_page' );
+				}
+			}
+		);
+
+		$this->assertSame( end( $post_ids ), \ShadowTerms\API\get_post_id( $term_id ) );
+		$this->assertSame( array( 1 ), $sizes );
 	}
 
 	/**
@@ -682,8 +991,12 @@ class TestTermLink extends WP_UnitTestCase {
 
 		$this->assertNotSame( 0, $copy_term_id );
 		$this->assertNotSame( $term_id, $copy_term_id );
-		$this->assertSame( $copy_id, \ShadowTerms\API\get_post_id( $copy_term_id ) );
 		$this->assert_keeps_term( $original_id, $term_id, $article_id );
+
+		// Until the copy is saved, its half of the link names the original's term, so its own term has no owner.
+		if ( $save ) {
+			$this->assertSame( $copy_id, \ShadowTerms\API\get_post_id( $copy_term_id ) );
+		}
 
 		if ( 'delete' === $then ) {
 			wp_delete_post( $copy_id, true );

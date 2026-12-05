@@ -692,8 +692,9 @@ function applicationPasswordChecks() {
 }
 
 /**
- * Builds the checks that take one organization through publish, rename,
- * unpublish, republish, and delete. Each check builds on the one before.
+ * Builds the checks that take one organization through publish, rename, a
+ * new slug, unpublish, republish, and delete. Each check builds on the one
+ * before.
  *
  * @returns {object[]} The checks.
  */
@@ -740,6 +741,29 @@ function lifeOfATermChecks() {
 					got:
 						200 === response.status
 							? `term ${response.body.id} "${response.body.name}"`
+							: statusOf(response),
+				};
+			},
+		},
+		{
+			name: "life of a term: editor by cookie, a new slug moves the term's slug and keeps its ID",
+			as,
+			async run(client, f) {
+				// Unlike the title, so the republished term's slug still differs from its name when it is deleted.
+				const slug = slugify(`${f.titles.life} moved`);
+
+				await ok(client.send('POST', path(f), { slug }));
+
+				const response = await client.send(
+					'GET',
+					`/wp/v2/organization_connect/${f.life.termId}`
+				);
+
+				return {
+					expected: `term ${f.life.termId} slug ${slug}`,
+					got:
+						200 === response.status
+							? `term ${response.body.id} slug ${response.body.slug}`
 							: statusOf(response),
 				};
 			},

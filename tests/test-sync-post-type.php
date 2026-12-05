@@ -42,18 +42,18 @@ class TestSyncPostType extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Provides the dates of two posts, and whether the shadow taxonomy is hierarchical.
+	 * Provides which of two posts that share a term from before 1.3.0 has the term's slug, whether the other is saved before the sync, and whether the shadow taxonomy is hierarchical.
 	 *
-	 * Order by date, either way, reaches the post with the higher ID first in one case.
-	 *
-	 * @return array<string, array{string, string, bool}> The first post's date, the second post's date, and whether the taxonomy is hierarchical.
+	 * @return array<string, array{bool, bool, bool}> The cases.
 	 */
-	public function data_post_dates(): array {
+	public function data_shared_legacy_term(): array {
 		return array(
-			'first post older, hierarchical'     => array( '2020-01-01 00:00:00', '2021-01-01 00:00:00', true ),
-			'first post newer, hierarchical'     => array( '2021-01-01 00:00:00', '2020-01-01 00:00:00', true ),
-			'first post older, not hierarchical' => array( '2020-01-01 00:00:00', '2021-01-01 00:00:00', false ),
-			'first post newer, not hierarchical' => array( '2021-01-01 00:00:00', '2020-01-01 00:00:00', false ),
+			'lower ID has the slug'                     => array( true, false, true ),
+			'higher ID has the slug'                    => array( false, false, true ),
+			'lower ID has the slug, other saved first'  => array( true, true, true ),
+			'higher ID has the slug, other saved first' => array( false, true, true ),
+			'lower ID has the slug, not hierarchical'   => array( true, false, false ),
+			'higher ID has the slug, not hierarchical'  => array( false, false, false ),
 		);
 	}
 
@@ -94,13 +94,15 @@ class TestSyncPostType extends WP_UnitTestCase {
 	 * @param string $title  The post title.
 	 * @param string $status The post status.
 	 * @param string $date   The post date. Empty for now.
+	 * @param string $slug   The post slug. Empty to let WordPress choose.
 	 * @return int The post ID.
 	 */
-	private function create_post( string $title, string $status = 'publish', string $date = '' ): int {
+	private function create_post( string $title, string $status = 'publish', string $date = '', string $slug = '' ): int {
 		$args = array(
 			'post_type'   => 'example',
 			'post_title'  => $title,
 			'post_status' => $status,
+			'post_name'   => $slug,
 		);
 
 		if ( '' !== $date ) {
@@ -120,12 +122,12 @@ class TestSyncPostType extends WP_UnitTestCase {
 	 * Creates a published example post with no shadow term, as one published before its post type had support.
 	 *
 	 * @param string $title The post title.
-	 * @param string $date  The post date. Empty for now.
+	 * @param string $slug  The post slug. Empty to let WordPress choose.
 	 * @return int The post ID.
 	 */
-	private function create_post_without_term( string $title, string $date = '' ): int {
+	private function create_post_without_term( string $title, string $slug = '' ): int {
 		remove_action( 'wp_after_insert_post', 'ShadowTerms\Sync\sync_shadow_taxonomies', 10 );
-		$post_id = $this->create_post( $title, 'publish', $date );
+		$post_id = $this->create_post( $title, 'publish', '', $slug );
 		add_action( 'wp_after_insert_post', 'ShadowTerms\Sync\sync_shadow_taxonomies', 10, 4 );
 
 		return $post_id;
@@ -137,11 +139,11 @@ class TestSyncPostType extends WP_UnitTestCase {
 	 * Those versions stored no link, and created no term for a title that already had one.
 	 *
 	 * @param string $title The post title.
-	 * @param string $date  The post date. Empty for now.
+	 * @param string $slug  The post slug. Empty to let WordPress choose.
 	 * @return int The post ID.
 	 */
-	private function create_legacy_post( string $title, string $date = '' ): int {
-		$post_id = $this->create_post_without_term( $title, $date );
+	private function create_legacy_post( string $title, string $slug = '' ): int {
+		$post_id = $this->create_post_without_term( $title, $slug );
 
 		if ( ! get_term_by( 'name', $title, 'example_connect' ) ) {
 			wp_insert_term( $title, 'example_connect' );
@@ -169,7 +171,7 @@ class TestSyncPostType extends WP_UnitTestCase {
 	 * Runs the sync on the example post type.
 	 *
 	 * @param int $batch_size The number of posts to read at once.
-	 * @return array{created: int, linked: int, already_linked: int, failed: array<int, string>} The result.
+	 * @return array{created: int, linked: int, already_linked: int, untitled: int, failed: array<int, string>} The result.
 	 */
 	private function sync( int $batch_size = 100 ): array {
 		$result = \ShadowTerms\Sync\sync_post_type( 'example', $batch_size );
@@ -187,13 +189,15 @@ class TestSyncPostType extends WP_UnitTestCase {
 	 * @param int $created        The number of terms created.
 	 * @param int $linked         The number of terms linked.
 	 * @param int $already_linked The number of posts that were already linked.
-	 * @return array{created: int, linked: int, already_linked: int, failed: array<int, string>} The result.
+	 * @param int $untitled       The number of posts skipped because they have no title.
+	 * @return array{created: int, linked: int, already_linked: int, untitled: int, failed: array<int, string>} The result.
 	 */
-	private function outcome( int $created, int $linked, int $already_linked ): array {
+	private function outcome( int $created, int $linked, int $already_linked, int $untitled = 0 ): array {
 		return array(
 			'created'        => $created,
 			'linked'         => $linked,
 			'already_linked' => $already_linked,
+			'untitled'       => $untitled,
 			'failed'         => array(),
 		);
 	}
@@ -353,36 +357,59 @@ class TestSyncPostType extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Of two posts that share a term from before 1.3.0, the one with the lower ID keeps it and its associations.
+	 * A term whose stored post does not link back is linked to the post with its name.
 	 *
-	 * @dataProvider data_post_dates
-	 *
-	 * @param string $first_date   The date of the post created first.
-	 * @param string $second_date  The date of the post created second.
-	 * @param bool   $hierarchical Whether the shadow taxonomy is hierarchical.
+	 * An imported term keeps the post ID from the site it came from.
 	 */
-	public function test_lowest_id_keeps_a_shared_legacy_term( string $first_date, string $second_date, bool $hierarchical ): void {
+	public function test_links_a_term_whose_stored_post_does_not_link_back(): void {
+		$post_id   = $this->create_legacy_post( 'Elm' );
+		$old_terms = $this->term_ids_named( 'Elm' );
+
+		update_term_meta( $old_terms[0], '_shadow_terms_post_id', $this->factory()->post->create( array( 'post_type' => 'page' ) ) );
+
+		$this->assertSame( $this->outcome( 0, 1, 0 ), $this->sync() );
+		$this->assertSame( $old_terms[0], $this->assert_owns_term( $post_id ) );
+		$this->assertSame( $old_terms, $this->term_ids_named( 'Elm' ) );
+	}
+
+	/**
+	 * Of two posts that share a term from before 1.3.0, the one with the term's slug keeps it and its associations, whatever its ID.
+	 *
+	 * @dataProvider data_shared_legacy_term
+	 *
+	 * @param bool $lower_has_slug    Whether the post with the lower ID has the term's slug.
+	 * @param bool $other_saved_first Whether the post without the term's slug is saved before the sync.
+	 * @param bool $hierarchical      Whether the shadow taxonomy is hierarchical.
+	 */
+	public function test_post_with_the_slug_keeps_a_shared_legacy_term( bool $lower_has_slug, bool $other_saved_first, bool $hierarchical ): void {
 		$this->set_hierarchical( $hierarchical );
 
-		$first_id  = $this->create_legacy_post( 'Annual Report', $first_date );
-		$second_id = $this->create_legacy_post( 'Annual Report', $second_date );
+		// The legacy term's slug comes from the title, so it is `annual-report`.
+		$first_id  = $this->create_legacy_post( 'Annual Report', $lower_has_slug ? 'annual-report' : 'old-annual-report' );
+		$second_id = $this->create_legacy_post( 'Annual Report', $lower_has_slug ? 'old-annual-report' : 'annual-report' );
+		$holder_id = $lower_has_slug ? $first_id : $second_id;
+		$other_id  = $lower_has_slug ? $second_id : $first_id;
 		$old_terms = $this->term_ids_named( 'Annual Report' );
 
 		$this->assertCount( 1, $old_terms );
-		$this->assertLessThan( $second_id, $first_id );
+		$this->assertSame( 'annual-report', get_post_field( 'post_name', $holder_id ) );
 
 		$article_id = $this->create_article();
 
 		wp_set_object_terms( $article_id, $old_terms[0], 'example_connect' );
 
-		$this->assertSame( $this->outcome( 1, 1, 0 ), $this->sync() );
+		if ( $other_saved_first ) {
+			wp_update_post( array( 'ID' => $other_id ) );
+		}
 
-		$second_term_id = $this->assert_owns_term( $second_id );
+		$this->assertSame( $other_saved_first ? $this->outcome( 0, 1, 1 ) : $this->outcome( 1, 1, 0 ), $this->sync() );
 
-		$this->assertSame( $old_terms[0], $this->assert_owns_term( $first_id ) );
-		$this->assertNotSame( $old_terms[0], $second_term_id );
+		$other_term_id = $this->assert_owns_term( $other_id );
+
+		$this->assertSame( $old_terms[0], $this->assert_owns_term( $holder_id ) );
+		$this->assertNotSame( $old_terms[0], $other_term_id );
 		$this->assertSame( $old_terms, $this->object_term_ids( $article_id ) );
-		$this->assertSame( array(), $this->objects_in_term( $second_term_id ) );
+		$this->assertSame( array(), $this->objects_in_term( $other_term_id ) );
 	}
 
 	/**
@@ -441,15 +468,54 @@ class TestSyncPostType extends WP_UnitTestCase {
 	 * A post whose term cannot be created is reported, and the others are still handled.
 	 */
 	public function test_reports_a_post_whose_term_cannot_be_created(): void {
-		// A term needs a name.
-		$failed_id = $this->create_post_without_term( '' );
-		$post_id   = $this->create_post_without_term( 'Apple' );
-		$result    = $this->sync();
+		$failed_id = $this->create_post_without_term( 'Apple' );
+		$post_id   = $this->create_post_without_term( 'Banana' );
 
-		$this->assertSame( array( $failed_id ), array_keys( $result['failed'] ) );
-		$this->assertNotSame( '', $result['failed'][ $failed_id ] );
+		add_filter(
+			'pre_insert_term',
+			static function ( $term ) {
+				return 'Apple' === $term ? new WP_Error( 'test_refused', 'Refused.' ) : $term;
+			}
+		);
+
+		$result = $this->sync();
+
+		$this->assertSame( array( $failed_id => 'Refused.' ), $result['failed'] );
 		$this->assertSame( 1, $result['created'] );
 		$this->assert_owns_term( $post_id );
+	}
+
+	/**
+	 * A published post with no title is counted on its own and gets no term, and one with a linked term is already linked.
+	 */
+	public function test_counts_posts_with_no_title_as_untitled(): void {
+		// Core refuses a post with no title, content, or excerpt.
+		$untitled_id = $this->factory()->post->create(
+			array(
+				'post_type'    => 'example',
+				'post_title'   => '',
+				'post_content' => 'Content that lets the title be empty.',
+				'post_status'  => 'publish',
+			)
+		);
+		$emptied_id  = $this->create_post( 'Apple' );
+		$term_id     = \ShadowTerms\API\get_term_id( $emptied_id );
+
+		if ( is_wp_error( $untitled_id ) ) {
+			$this->fail( 'Failed to create the untitled post.' );
+		}
+
+		wp_update_post(
+			array(
+				'ID'         => $emptied_id,
+				'post_title' => '',
+			)
+		);
+
+		$this->assertSame( $this->outcome( 0, 0, 1, 1 ), $this->sync() );
+		$this->assertSame( 0, \ShadowTerms\API\get_term_id( $untitled_id ) );
+		$this->assertSame( $term_id, \ShadowTerms\API\get_term_id( $emptied_id ) );
+		$this->assertSame( array( $term_id => 'Apple' ), $this->all_terms() );
 	}
 
 	/**
