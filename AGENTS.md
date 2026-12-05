@@ -47,7 +47,7 @@ edit them in this repository.
 
 ## When a check fails
 
-* Fix the cause. Never skip, disable or loosen a check to get it green: no
+* Fix the cause. Never skip, disable or loosen a check to make it pass: no
   new `phpcs:ignore`, `@phpstan-ignore`, `ignoreErrors` entry or
   `markTestSkipped()`, and no edit to the check's configuration. The one
   exception is a check that is wrong for that line. Then a comment on the
@@ -120,6 +120,9 @@ changed.
   triggers.
 * Post each review round on the pull request. REVIEW.md says how, and what to
   do when a bug gets past review.
+* The merge guard in `.claude/settings.json` sees only Claude Code's GitHub
+  tools. A round posted with `gh pr comment` is not recorded, and
+  `gh pr merge` is not guarded. The `review-round` status sees every comment.
 
 ## Project management
 

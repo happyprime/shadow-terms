@@ -180,7 +180,7 @@ The site editor previews the block unfiltered. The front end shows only related 
 
 ## Development
 
-Requires Docker, Node 24, and Composer.
+Requires Docker, Node 22 or later (CI uses 24), and Composer.
 
 ```sh
 composer install
@@ -188,7 +188,7 @@ npm ci
 npm run env:start
 ```
 
-The site runs at http://localhost:8940 (`admin` / `password`) on WordPress 7.1 with Twenty Twenty-Five. `.dev/mu-plugins/shadow-terms-demo.php` registers `organization` and `person` post types and adds Shadow Terms support so posts and people can be assigned an organization. `.dev/seed.php` creates four organizations (Umbrella Labs is a draft), three people, and three posts associated with them. Each organization page lists its related posts and people. It also registers `contact`, a post type that is neither publicly queryable nor in the REST API, and the seed adds one contact and a user for each role (`subscriber`, `contributor`, `author`, `editor`, password `password`), which `npm run verify` signs in as.
+The site runs at http://localhost:8940 (`admin` / `password`) on WordPress 7.1 with Twenty Twenty-Five. `.dev/mu-plugins/shadow-terms-demo.php` registers `organization` and `person` post types and adds Shadow Terms support so posts and people can be assigned an organization. `.dev/seed.php` creates four organizations (Umbrella Labs is a draft), three people, and three posts associated with them. Each organization page lists its related posts and people. The mu-plugin also registers `contact`, a post type that is neither publicly queryable nor in the REST API. The seed adds one contact, and a user for each role (`subscriber`, `contributor`, `author`, `editor`, password `password`) for `npm run verify` to sign in as.
 
 [AGENTS.md](AGENTS.md) says how to change the plugin: which checks run on your machine and which on a pull request, how to verify a change on the running site, and what a pull request must say. [REVIEW.md](REVIEW.md) lists what to check in a diff.
 

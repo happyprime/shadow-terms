@@ -4,9 +4,6 @@ What to check in a change, by what the change touches. Each row is here
 because a bug of that kind reached `trunk`, and the last column names those
 bugs.
 
-`AGENTS.md` says how to work in this repository. This file says what to look
-for in a diff.
-
 ## How to use it
 
 - **Before you open a pull request**, find each row your diff triggers and do
@@ -28,7 +25,7 @@ for in a diff.
 | Post meta the plugin stores and reads back: `{taxonomy}_associated_posts`, `get_stored_associations()`, `protect_stored_associations()` | Anyone who can edit the post may have written the value. Store `0`, an ID that does not exist, a string, a trashed post and a post of a type not connected to the taxonomy, then publish: only existing posts of a connected type get the term. `get_post( 0 )` returns the global post. Check the key cannot be edited in the Custom Fields panel. | #88 |
 | Keeping a post and its term in step: `Sync\sync_shadow_taxonomies()`, `Sync\delete_term()`, `API\get_term_id()`, `API\get_post_id()` | A post finds its term by title, and `delete_term()` finds it by slug. Try two published posts with the same title, a post titled `Apple` at the slug `fuji-apple`, and an empty title. Move each to draft, private and trash and back to published, then delete it. After each step, each published post has one term, and no other post's term or associations changed. Run `npm run test:php`. | #74, #77, #78 |
 | Reading `shadow-terms` support: `API\get_connected_post_types()`, `Taxonomy\register()` | Call `add_post_type_support( 'organization', 'shadow-terms', … )` with `array( 'post' )`, with `'post'`, and with no third argument. Each must connect the types it names, or tell the developer it connected none. A taxonomy on no post types shows no panel and no error. | #84 |
-| A check or what it runs on: `.github/workflows/`, `phpcs.xml.dist`, `phpstan.neon.dist`, `phpunit.xml.dist`, `tests/bootstrap.php`, `.wp-env*.json`, `scripts` in `package.json` or `composer.json`, `.claude/settings.json`, a deleted test, a new ignore comment | Does it drop a check, narrow what one covers, or make one easier to pass? List the PHP versions, WordPress versions and suites PHPUnit ran on before and after. A synced workflow runs what `happyprime/workflows` says, so read that too. Each line of the check report needs a reason a reviewer accepts. "It was failing" is not one. | #80 |
+| A check or what it runs on: `.github/workflows/`, `phpcs.xml.dist`, `phpstan.neon.dist`, `phpunit.xml.dist`, `.npmpackagejsonlintrc.json`, `composer.lock`, `tests/bootstrap.php`, `bin/install-wp-tests.sh`, `.wp-env*.json`, `.dev/`, `bin/verify.mjs`, `scripts` in `package.json` or `composer.json`, `.claude/settings.json`, this file, a deleted or skipped test, a new ignore comment | Does it drop a check, narrow what one covers, or make one easier to pass? List the PHP versions, WordPress versions and suites PHPUnit ran on before and after. A synced workflow runs what `happyprime/workflows` says, so read that too. Each line of the check report needs a reason a reviewer accepts. "It was failing" is not one. | #80 |
 
 ## Each review round goes on the pull request
 
@@ -38,9 +35,12 @@ and are gone with the checkout.
 
 Start the comment with a heading like `## Review round 1`. The pull request's
 `review-round` status fails until the owner, a member or a collaborator posts
-one. A hook in `.claude/settings.json` also refuses a Claude Code merge from a
-checkout that has not posted one, and `bin/review-round.mjs` says what it
-cannot see.
+one.
+
+A hook in `.claude/settings.json` refuses a merge made with Claude Code's
+GitHub tools from a checkout that has not posted a round with them. It sees
+only those tools: a round posted with `gh pr comment` is not recorded, and
+`gh pr merge` is not guarded. The status sees every comment.
 
 ## When a bug escapes
 
@@ -56,7 +56,7 @@ Then act on the answer in the pull request that fixes the bug:
 - `review`: add a row here, or sharpen the row that should have fired. Name
   the issue in its last column.
 - `phpunit` or `verify`: add the test or the `verify` case, and no row. A
-  check that runs beats a rule someone must remember.
+  test runs on every pull request. A row runs only when someone remembers it.
 - `nothing we have`: say in the issue what kind of check would have caught
   it. When several issues name the same missing check, build it.
 
