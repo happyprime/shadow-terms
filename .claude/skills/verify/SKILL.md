@@ -48,12 +48,12 @@ The demo post types live in `.dev/mu-plugins/shadow-terms-demo.php`.
 npm run verify
 ```
 
-It takes a few seconds. It signs in as a visitor and as each role, two
-ways: a login cookie with a REST nonce, as the block editor does, and an
-application password, as an API client does. It creates its own posts with
-titles that start with `Verify <run>`, and deletes them at the end, so you can
-run it again without reseeding. Set `VERIFY_URL` to check a site at another
-address.
+It takes a few seconds. It sends requests as a visitor, and as each role
+signed in two ways: a login cookie with a REST nonce, as the block editor
+does, and an application password, as an API client does. It creates its own
+posts with titles that start with `Verify <run>`, and deletes them at the end,
+so you can run it again without reseeding. Set `VERIFY_URL` to check a site
+at another address.
 
 It checks:
 

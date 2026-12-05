@@ -3,10 +3,10 @@
  *
  * A pull request can make its own checks easier to pass: edit PHPCS's rules,
  * delete a test, add an ignore comment, let a failing workflow step pass.
- * Each can be right. None should go by unseen, so the report lists them in
- * one comment. It also reads the description's `Verified:` line, and says
- * when a change to the plugin's PHP does not name `verify`, since no pull
- * request check runs the plugin in a real request.
+ * Each can be right. A reviewer should see each one, so the report lists
+ * them in one comment. It also reads the description's `Verified:` line,
+ * and says when a change to the plugin's PHP does not name `verify`, since
+ * no pull request check runs the plugin in a real request.
  *
  * It reports. It never fails the pull request.
  *

@@ -83,7 +83,6 @@ const run = ([file, ...args]) =>
 		const child = spawn(file, args, {
 			cwd: root,
 			shell: 'win32' === process.platform,
-			// Colour codes are noise in what Claude reads.
 			env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' },
 		});
 

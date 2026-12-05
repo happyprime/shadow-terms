@@ -14,10 +14,10 @@
 # comment counts as it is now, and a push gets the status for its new head.
 #
 # This runs on `pull_request_target` and `issue_comment`, not
-# `pull_request`, so that a pull request cannot edit what judges it. For
-# both, GitHub takes this file, and the checkout below takes `bin/`, from a
-# branch that is already merged, never from the pull request. A change to
-# either takes effect once it is merged.
+# `pull_request`, so a pull request cannot change the code that reports on
+# it. For both, GitHub takes this file, and the checkout below takes `bin/`,
+# from a branch that is already merged, never from the pull request. A
+# change to either takes effect once it is merged.
 #
 # The token can write statuses, and a pull request from a fork gets it too.
 # So this job must never check out, install or run the pull request's code.

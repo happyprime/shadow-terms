@@ -236,7 +236,7 @@ describe('clip', () => {
 		assert.equal(clip('\n one error \n'), 'one error');
 	});
 
-	it('removes colour codes', () => {
+	it('removes color codes', () => {
 		assert.equal(
 			clip('\u001b[31mERROR\u001b[0m | \u001b[1mMissing\u001b[0m'),
 			'ERROR | Missing'

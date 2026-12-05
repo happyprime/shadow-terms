@@ -6,7 +6,7 @@
  * AGENTS.md says to stop and ask a person after three failed attempts, so
  * the third failure in a row ends the turn and tells the person.
  *
- * The hook runs what is cheap and says something for what changed: PHPCS on
+ * The hook runs the fast checks that cover the changed files: PHPCS on
  * changed PHP, PHPStan when PHP it analyses changed, `npm test` when a file
  * under `bin/` or a file its tests read changed, and `npm run lint:package`
  * when `package.json` or its linter's rules changed. PHPUnit needs a
@@ -163,8 +163,8 @@ const MOST_OUTPUT = 6000;
 /**
  * Keeps the end of a command's output, where the errors and the totals are.
  *
- * PHPCS prints colour codes whatever `NO_COLOR` says, because the ruleset
- * turns colours on. Claude reads them as noise, so they are removed.
+ * PHPCS prints color codes whatever `NO_COLOR` says, because the ruleset
+ * turns colors on. Claude reads them as noise, so they are removed.
  *
  * @param {string} output What the command printed.
  * @returns {string} At most the last `MOST_OUTPUT` characters, from the start of a line.
