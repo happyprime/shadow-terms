@@ -64,7 +64,9 @@ It checks:
   another user's, and with bad IDs, a draft the user cannot read, a post that
   does not exist, and no login. After each call that should succeed, it reads
   the post back to see the term. For a draft organization, it publishes the
-  draft first.
+  draft first. Then the route's own failures: a post type with no shadow
+  taxonomy, one that is not connected, and a published post with no title,
+  which has no term.
 - Who can read a contact's shadow terms.
 - The life of a term: publish, rename, unpublish, republish, delete.
 - That an organization keeps its own term when another has its title, when
