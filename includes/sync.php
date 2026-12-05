@@ -286,3 +286,106 @@ function delete_term( $post_id, \WP_Post $post ): void {
 		wp_delete_term( $term_id, "{$post->post_type}_connect" );
 	}
 }
+
+/**
+ * Creates or links the shadow term of each published post of a post type.
+ *
+ * Posts are read in batches, in order of ID. Of two posts that share a term
+ * from before 1.3.0, the post with the lower ID keeps the term on every run.
+ *
+ * @since 1.3.0
+ *
+ * @param string $post_type  The post type.
+ * @param int    $batch_size The number of posts to read at once.
+ * @return array{created: int, linked: int, already_linked: int, failed: array<int, string>}|\WP_Error The number of posts with each result and the error message for each post ID that failed, or an error if the post type has no shadow taxonomy.
+ */
+function sync_post_type( string $post_type, int $batch_size = 100 ) {
+	if ( ! post_type_exists( $post_type ) ) {
+		return new \WP_Error(
+			'shadow_terms_unknown_post_type',
+			/* translators: %s: Post type name. */
+			sprintf( __( 'The %s post type does not exist.', 'shadow-terms' ), $post_type )
+		);
+	}
+
+	if ( ! post_type_supports( $post_type, 'shadow-terms' ) ) {
+		return new \WP_Error(
+			'shadow_terms_unsupported_post_type',
+			/* translators: %s: Post type name. */
+			sprintf( __( 'The %s post type does not support Shadow Terms.', 'shadow-terms' ), $post_type )
+		);
+	}
+
+	$taxonomy = "{$post_type}_connect";
+
+	if ( ! taxonomy_exists( $taxonomy ) ) {
+		return new \WP_Error(
+			'shadow_terms_unregistered_taxonomy',
+			/* translators: %s: Taxonomy name. */
+			sprintf( __( 'The %s taxonomy is not registered.', 'shadow-terms' ), $taxonomy )
+		);
+	}
+
+	$result = array(
+		'created'        => 0,
+		'linked'         => 0,
+		'already_linked' => 0,
+		'failed'         => array(),
+	);
+
+	$page = 1;
+
+	do {
+		$posts = get_posts(
+			array(
+				'post_type'              => $post_type,
+				'post_status'            => 'publish',
+				'orderby'                => 'ID',
+				'order'                  => 'ASC',
+				'posts_per_page'         => $batch_size,
+				'paged'                  => $page,
+				'update_post_term_cache' => false,
+			)
+		);
+		$read  = count( $posts );
+
+		foreach ( $posts as $post ) {
+			$term_id = find_term_id( $post->ID, $taxonomy, $post->post_title );
+
+			if ( $term_id && is_linked( $post->ID, $term_id ) ) {
+				++$result['already_linked'];
+				continue;
+			}
+
+			if ( $term_id ) {
+				link_term( $post->ID, $term_id );
+				++$result['linked'];
+				continue;
+			}
+
+			$associations = get_stored_associations( $post->ID, $taxonomy );
+			$term_id      = create_term( $post, $taxonomy );
+
+			if ( is_wp_error( $term_id ) ) {
+				$result['failed'][ $post->ID ] = $term_id->get_error_message();
+				continue;
+			}
+
+			foreach ( $associations as $association ) {
+				// Append so the associated post keeps its other terms in this taxonomy.
+				wp_set_object_terms( $association, $term_id, $taxonomy, true );
+			}
+
+			++$result['created'];
+		}
+
+		// The runtime cache keeps every post read. Core can empty it from 6.1.
+		if ( function_exists( 'wp_cache_supports' ) && wp_cache_supports( 'flush_runtime' ) ) {
+			wp_cache_flush_runtime();
+		}
+
+		++$page;
+	} while ( $read === $batch_size );
+
+	return $result;
+}

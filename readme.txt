@@ -44,7 +44,7 @@ Code can then be written to query and display all people or press releases relat
 
 ### Why don't existing posts have shadow terms?
 
-A term is created when a post of a supported type is published, or saved while published. Posts published before support was added get their term the next time they are saved. To create terms for many posts at once, select them on the post list screen, choose **Edit** from **Bulk actions**, and click **Update** without changing anything.
+A term is created when a post of a supported type is published, or saved while published. Posts published before support was added get their term the next time they are saved. To create terms for all of them at once, run `wp shadow-terms sync <post-type>`. Without WP-CLI, select the posts on the post list screen, choose **Edit** from **Bulk actions**, and click **Update** without changing anything.
 
 Draft, pending, and private posts have no term.
 

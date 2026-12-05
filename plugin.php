@@ -35,3 +35,7 @@ require_once __DIR__ . '/includes/api.php';
 require_once __DIR__ . '/includes/sync.php';
 require_once __DIR__ . '/includes/class-terms-controller.php';
 require_once __DIR__ . '/includes/taxonomy.php';
+
+if ( defined( 'WP_CLI' ) && WP_CLI ) {
+	require_once __DIR__ . '/includes/class-cli-command.php';
+}
