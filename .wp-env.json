@@ -1,6 +1,6 @@
 {
 	"$schema": "https://schemas.wp.org/trunk/wp-env.json",
-	"core": "WordPress/WordPress#7.1-branch",
+	"core": "WordPress/WordPress#7.2-branch",
 	"phpVersion": "8.4",
 	"port": 8940,
 	"testsEnvironment": false,
